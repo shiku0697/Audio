@@ -339,18 +339,37 @@ def build_dubbed_track(
     return out_wav
 
 
+def _escape_subtitles_path(srt_path: Path) -> str:
+    """ffmpeg's subtitles filter parses its argument like a mini config
+    file, so both backslashes and the drive-letter colon need escaping on
+    Windows (e.g. D:\\foo -> D\\:/foo)."""
+
+    posix = str(srt_path).replace("\\", "/")
+    return posix.replace(":", "\\:")
+
+
+# Simple, readable burned-in caption style: white text, thin black outline,
+# no background box, sitting a bit above the bottom edge.
+CAPTION_FORCE_STYLE = (
+    "FontName=Arial,FontSize=20,PrimaryColour=&H00FFFFFF,"
+    "OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=40"
+)
+
+
 def mux_audio_into_video(
     video_path: Path,
     audio_path: Path,
     out_path: Path,
     crop_preset: str = "original",
     trim_end_seconds: Optional[float] = None,
+    subtitles_path: Optional[Path] = None,
 ) -> Path:
     """Replace the source video's audio track with audio_path. With
-    crop_preset="original" and no trim_end_seconds, the video stream is
-    copied untouched (fast, no re-encode) - same as before. Cropping forces
-    a re-encode (can't crop with stream copy); trimming just caps output
-    duration and works with either path."""
+    crop_preset="original", no trim_end_seconds, and no subtitles_path, the
+    video stream is copied untouched (fast, no re-encode) - same as before.
+    Cropping or burning in captions forces a re-encode (can't filter with
+    stream copy); trimming just caps output duration and works with either
+    path."""
 
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -360,6 +379,12 @@ def mux_audio_into_video(
         width, height = probe_video_dimensions(video_path)
         crop_filter = _crop_filter_for_preset(width, height, crop_preset)
 
+    video_filters = []
+    if crop_filter:
+        video_filters.append(crop_filter)
+    if subtitles_path is not None:
+        video_filters.append(f"subtitles='{_escape_subtitles_path(Path(subtitles_path))}':force_style='{CAPTION_FORCE_STYLE}'")
+
     args = ["-i", str(video_path), "-i", str(audio_path)]
 
     if trim_end_seconds is not None:
@@ -367,8 +392,8 @@ def mux_audio_into_video(
 
     args += ["-map", "0:v:0", "-map", "1:a:0"]
 
-    if crop_filter:
-        args += ["-vf", crop_filter, "-c:v", "libx264", "-preset", "fast", "-crf", "20"]
+    if video_filters:
+        args += ["-vf", ",".join(video_filters), "-c:v", "libx264", "-preset", "fast", "-crf", "20"]
     else:
         args += ["-c:v", "copy"]
 

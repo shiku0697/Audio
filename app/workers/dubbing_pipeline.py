@@ -65,6 +65,7 @@ from app.services.audio_service import (
     BACKGROUND_MIX_MODES,
 )
 from app.services.source_separation_service import separate_vocals_and_background
+from app.services.subtitle_service import build_srt
 from app.services.voice_clone_service import (
     prepare_reference_clip,
     synthesize_clone_to_wav,
@@ -311,6 +312,7 @@ def run_synthesis_pipeline(
     preserve_background_music: bool = True,
     crop_preset: str = "original",
     trim_end_seconds: Optional[float] = None,
+    burn_captions: bool = False,
     timing_config: Optional[TimingConfig] = None,
 ) -> dict:
 
@@ -559,11 +561,16 @@ def run_synthesis_pipeline(
         normalize_loudness(processed_track_wav, normalized_wav)
         processed_track_wav = normalized_wav
 
+    subtitles_path = None
+    if burn_captions:
+        subtitles_path = build_srt(state["segments"], work_dir / "captions.srt", output_duration)
+
     output_video = output_dir / f"{video_path.stem}_{target_language_code}_dubbed.mp4"
     mux_audio_into_video(
         video_path, processed_track_wav, output_video,
         crop_preset=crop_preset,
         trim_end_seconds=trim_end_seconds,
+        subtitles_path=subtitles_path,
     )
 
     if warnings:
@@ -584,6 +591,7 @@ def run_synthesis_pipeline(
     state["preserve_background_music"] = preserve_background_music
     state["crop_preset"] = crop_preset
     state["trim_end_seconds"] = trim_end_seconds
+    state["burn_captions"] = burn_captions
     state["output_duration"] = output_duration
     state["output_video"] = str(output_video)
     state["output_video_filename"] = output_video.name

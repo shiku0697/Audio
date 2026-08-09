@@ -575,6 +575,7 @@ class SynthesizeIn(BaseModel):
     preserve_background_music: bool = True
     crop_preset: str = "original"
     trim_end_seconds: Optional[float] = None
+    burn_captions: bool = False
 
 
 @app.post("/review/{job_id}/synthesize")
@@ -629,6 +630,7 @@ def synthesize(job_id: str, payload: SynthesizeIn):
     print(f"Music mode : {payload.background_mix_mode}")
     print(f"Crop       : {payload.crop_preset}")
     print(f"Trim end   : {payload.trim_end_seconds}")
+    print(f"Captions   : {payload.burn_captions}")
     print("=" * 60)
 
     try:
@@ -646,6 +648,7 @@ def synthesize(job_id: str, payload: SynthesizeIn):
             preserve_background_music=payload.preserve_background_music,
             crop_preset=payload.crop_preset,
             trim_end_seconds=payload.trim_end_seconds,
+            burn_captions=payload.burn_captions,
         )
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="No draft found for this job yet - call /draft first")

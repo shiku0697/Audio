@@ -1,9 +1,9 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <title>Dubbing Studio</title>
-<link rel="stylesheet" href="/static/studio.css?v=5" />
+<link rel="stylesheet" href="/static/studio.css?v=6" />
 </head>
 <body>
 
@@ -38,6 +38,7 @@ let synth = {
   tone_preset: "neutral", loudness_normalize: true, room_preset: "dry",
   clean_background_noise: false, background_mix_mode: "flat", voice_mode: "preset",
   preserve_background_music: true, crop_preset: "original", trim_end_seconds: null,
+  burn_captions: false,
 };
 let langChange = { target_language_code: null, translation_model: null };
 let overrideOpen = new Set();
@@ -349,6 +350,10 @@ function renderSynthFields(state) {
 
   const trimValue = synth.trim_end_seconds ?? state.video_duration;
 
+  const captionPills = ["true", "false"].map(v =>
+    `<div class="pill ${String(synth.burn_captions) === v ? "selected" : ""}" data-field="burn_captions" data-value="${v}">${v === "true" ? "Burned in" : "Off"}</div>`
+  ).join("");
+
   return `
     <div class="action-field">
       <label>Voice</label>
@@ -418,6 +423,11 @@ function renderSynthFields(state) {
       <div class="action-speed-row">
         <input type="range" id="synth-trim" min="1" max="${fmt(state.video_duration, 1)}" step="0.5" value="${trimValue}">
       </div>
+    </div>
+
+    <div class="action-field">
+      <label>Captions on video</label>
+      <div class="pill-group">${captionPills}</div>
     </div>
   `;
 }
@@ -522,7 +532,7 @@ function renderCommentBox(state) {
   `;
 }
 
-const BOOLEAN_SYNTH_FIELDS = new Set(["preserve_background_music", "loudness_normalize", "clean_background_noise"]);
+const BOOLEAN_SYNTH_FIELDS = new Set(["preserve_background_music", "loudness_normalize", "clean_background_noise", "burn_captions"]);
 // Changing these can reveal/hide other fields (e.g. voice_mode hides
 // Modulation in clone mode, preserve_background_music hides ducking/denoise),
 // so the whole action panel re-renders instead of just toggling the pill.
@@ -721,6 +731,7 @@ async function loadJob() {
   synth.preserve_background_music = state.preserve_background_music ?? true;
   synth.crop_preset = state.crop_preset || "original";
   synth.trim_end_seconds = state.trim_end_seconds ?? state.video_duration;
+  synth.burn_captions = state.burn_captions ?? false;
   langChange.target_language_code = null;
   langChange.translation_model = null;
 
