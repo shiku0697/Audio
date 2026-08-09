@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dubbing Studio</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #131a30;
+    --panel-border: rgba(255,255,255,0.1);
+    --text: #f4f6ff;
+    --text-dim: #aab2cc;
+    --text-faint: #7a83a3;
+    --accent: #4f7cff;
+    --accent-hover: #6a90ff;
+    --error: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: radial-gradient(circle at 20% 20%, #182247 0%, var(--bg) 55%);
+    color: var(--text); display: flex;
+  }
+  .hero {
+    flex: 1.1; display: flex; flex-direction: column; justify-content: center;
+    padding: 64px 72px; min-width: 0;
+  }
+  .brand { font-size: 13px; letter-spacing: 0.12em; color: var(--text-faint); font-weight: 700; margin-bottom: 28px; }
+  .hero h1 { font-size: clamp(32px, 4vw, 52px); line-height: 1.1; margin: 0 0 20px; }
+  .hero h1 span { color: var(--accent-hover); }
+  .hero p { font-size: 16px; color: var(--text-dim); max-width: 520px; line-height: 1.6; margin: 0 0 32px; }
+  .features { display: grid; gap: 14px; max-width: 480px; }
+  .feature { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; color: var(--text-dim); }
+  .feature .dot {
+    flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+    background: rgba(79,124,255,0.18); color: var(--accent-hover);
+    display: flex; align-items: center; justify-content: center; font-size: 12px; margin-top: 1px;
+  }
+
+  .panel-wrap {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    padding: 40px 32px; background: rgba(255,255,255,0.02); border-left: 1px solid var(--panel-border);
+  }
+  .auth-card {
+    width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--panel-border);
+    border-radius: 16px; padding: 36px 32px;
+  }
+  .auth-card h2 { margin: 0 0 6px; font-size: 22px; }
+  .auth-card .sub { color: var(--text-faint); font-size: 13px; margin-bottom: 26px; }
+
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
+  .field input {
+    width: 100%; padding: 11px 12px; border-radius: 8px; border: 1px solid var(--panel-border);
+    background: rgba(255,255,255,0.04); color: var(--text); font-size: 14px; outline: none;
+  }
+  .field input:focus { border-color: var(--accent); }
+
+  .submit-btn {
+    width: 100%; padding: 12px; border: none; border-radius: 8px; background: var(--accent);
+    color: white; font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 6px;
+  }
+  .submit-btn:hover { background: var(--accent-hover); }
+  .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+  .switch-row { text-align: center; margin-top: 18px; font-size: 13px; color: var(--text-faint); }
+  .switch-link { color: var(--accent-hover); cursor: pointer; text-decoration: none; font-weight: 600; }
+  .switch-link:hover { text-decoration: underline; }
+
+  .error-box {
+    display: none; background: rgba(255,107,107,0.12); border: 1px solid rgba(255,107,107,0.35);
+    color: var(--error); font-size: 13px; padding: 10px 12px; border-radius: 8px; margin-bottom: 16px;
+  }
+
+  @media (max-width: 860px) {
+    body { flex-direction: column; }
+    .hero { padding: 48px 28px 24px; }
+    .panel-wrap { border-left: none; border-top: 1px solid var(--panel-border); padding: 32px 20px 48px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="brand">DUBBING STUDIO</div>
+  <h1>Dub any video into<br><span>another language</span>, locally.</h1>
+  <p>Transcribe, translate, and re-voice your videos entirely on your own machine - no footage or audio ever leaves your computer.</p>
+  <div class="features">
+    <div class="feature"><span class="dot">&#10003;</span> Speech-to-text, translation, and voice synthesis run locally</div>
+    <div class="feature"><span class="dot">&#10003;</span> Tune pitch, tone, room character, and pacing per clip</div>
+    <div class="feature"><span class="dot">&#10003;</span> Review and edit every translated line before exporting</div>
+  </div>
+</div>
+
+<div class="panel-wrap">
+  <div class="auth-card">
+    <div id="card-head">
+      <h2 id="card-title">Welcome back</h2>
+      <div class="sub" id="card-sub">Log in to continue to your projects.</div>
+    </div>
+
+    <div class="error-box" id="error-box"></div>
+
+    <form id="auth-form">
+      <div class="field">
+        <label for="email">Email</label>
+        <input type="email" id="email" autocomplete="email" required />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" autocomplete="current-password" required />
+      </div>
+      <button type="submit" class="submit-btn" id="submit-btn">Log in</button>
+    </form>
+
+    <div class="switch-row">
+      <span id="switch-text">Don't have an account?</span>
+      <a class="switch-link" id="switch-link">Create one</a>
+    </div>
+  </div>
+</div>
+
+<script>
+  let mode = "login"; // "login" | "register"
+
+  const form = document.getElementById("auth-form");
+  const emailInput = document.getElementById("email");
+  const passwordInput = document.getElementById("password");
+  const submitBtn = document.getElementById("submit-btn");
+  const errorBox = document.getElementById("error-box");
+  const cardTitle = document.getElementById("card-title");
+  const cardSub = document.getElementById("card-sub");
+  const switchText = document.getElementById("switch-text");
+  const switchLink = document.getElementById("switch-link");
+
+  function setMode(next) {
+    mode = next;
+    errorBox.style.display = "none";
+
+    if (mode === "login") {
+      cardTitle.textContent = "Welcome back";
+      cardSub.textContent = "Log in to continue to your projects.";
+      submitBtn.textContent = "Log in";
+      switchText.textContent = "Don't have an account?";
+      switchLink.textContent = "Create one";
+      passwordInput.autocomplete = "current-password";
+    } else {
+      cardTitle.textContent = "Create your account";
+      cardSub.textContent = "Set a password with at least 8 characters.";
+      submitBtn.textContent = "Create account";
+      switchText.textContent = "Already have an account?";
+      switchLink.textContent = "Log in";
+      passwordInput.autocomplete = "new-password";
+    }
+  }
+
+  switchLink.addEventListener("click", () => setMode(mode === "login" ? "register" : "login"));
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errorBox.style.display = "none";
+    submitBtn.disabled = true;
+
+    const endpoint = mode === "login" ? "/auth/login" : "/auth/register";
+
+    try {
+      const r = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: emailInput.value, password: passwordInput.value }),
+      });
+
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.detail || `HTTP ${r.status}`);
+      }
+
+      location.href = "/review";
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.style.display = "block";
+      submitBtn.disabled = false;
+    }
+  });
+
+  setMode("login");
+</script>
+</body>
+</html>

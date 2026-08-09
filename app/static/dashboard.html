@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dubbing Studio</title>
+<link rel="stylesheet" href="/static/studio.css?v=5" />
+</head>
+<body>
+
+<div class="app-shell">
+  <div class="sidebar" id="sidebar"></div>
+
+  <div class="main main-narrow">
+    <h1>Home</h1>
+    <div class="sub" id="subtitle">Loading...</div>
+
+    <div class="section-title">Create</div>
+    <a class="create-card" href="/studio" style="text-decoration:none;">
+      <div>
+        <div class="icon">&#127916;</div>
+        <h2>New Dubbing Run</h2>
+        <p>Upload or pick a video, choose a language and tone, transcribe + translate, edit the text, then synthesize the dubbed audio.</p>
+      </div>
+      <span class="new-run-btn">+ New Run</span>
+    </a>
+
+    <div class="section-title">Recent Projects</div>
+    <div id="projects"></div>
+  </div>
+</div>
+
+<script src="/static/sidebar.js"></script>
+<script>
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+function titleCase(s) { return String(s || "").replace(/\b\w/g, c => c.toUpperCase()); }
+
+const THUMB_COLORS = [
+  "linear-gradient(135deg,#2451ff,#12234f)",
+  "linear-gradient(135deg,#17a673,#0b3b2c)",
+  "linear-gradient(135deg,#a63e9f,#3b0b38)",
+  "linear-gradient(135deg,#e0a030,#5c3a0b)",
+  "linear-gradient(135deg,#e05a5a,#5c0b0b)",
+];
+
+function thumbGradient(jobId) {
+  let hash = 0;
+  for (let i = 0; i < jobId.length; i++) hash = (hash * 31 + jobId.charCodeAt(i)) >>> 0;
+  return THUMB_COLORS[hash % THUMB_COLORS.length];
+}
+
+async function load() {
+  await mountSidebar(null);
+
+  const container = document.getElementById("projects");
+  const subtitle = document.getElementById("subtitle");
+
+  let jobs = [];
+  try {
+    const r = await fetch("/jobs");
+    jobs = r.ok ? await r.json() : [];
+  } catch (e) {
+    jobs = [];
+  }
+
+  subtitle.textContent = jobs.length ? `${jobs.length} dubbing run(s)` : "No runs yet - start one above";
+
+  if (!jobs.length) {
+    container.innerHTML = `<div class="panel"><div class="empty-state">No dubbing runs yet. Click "+ New Run" to get started.</div></div>`;
+    return;
+  }
+
+  container.innerHTML = `<div class="project-grid">${jobs.map(j => {
+    const initial = (j.video_filename || j.job_id).trim()[0]?.toUpperCase() || "?";
+    const statusBadge = j.status === "synthesized"
+      ? `<span class="badge ok">Synthesized</span>`
+      : `<span class="badge pending">Draft</span>`;
+    const overflowBadge = j.overflow_count ? `<span class="badge over">${j.overflow_count} over budget</span>` : "";
+
+    return `
+      <a class="project-card" href="/review/${encodeURIComponent(j.job_id)}">
+        <div class="thumb" style="background:${thumbGradient(j.job_id)}">${esc(initial)}</div>
+        <div class="title">${esc(j.video_filename || j.job_id)}</div>
+        <div class="subline">${esc(j.target_language_name || j.target_language_code || "")} - ${esc(titleCase(j.tone))} tone - ${esc(j.segment_count || 0)} segments</div>
+        <div class="badges">${statusBadge}${overflowBadge}</div>
+      </a>`;
+  }).join("")}</div>`;
+}
+
+load();
+</script>
+</body>
+</html>

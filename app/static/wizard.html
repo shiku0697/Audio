@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>New Dubbing Run</title>
+<link rel="stylesheet" href="/static/studio.css?v=5" />
+</head>
+<body>
+
+<div class="wizard-shell">
+  <div class="wizard-card" id="card"></div>
+</div>
+
+<script>
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+function titleCase(s) { return String(s || "").replace(/\b\w/g, c => c.toUpperCase()); }
+function fmtSize(bytes) {
+  if (!bytes) return "";
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1 ? `${mb.toFixed(2)} MB` : `${(bytes / 1024).toFixed(0)} KB`;
+}
+
+const LANG_ICONS = { en: "Aa", hi: "अ→Aa", ru: "Я→Aa", es: "Ña", fr: "Fr", de: "De", bn: "আ→Aa" };
+const TONE_ICONS = { neutral: "—", formal: "🎩", casual: "👋", enthusiastic: "🚀" };
+
+const card = document.getElementById("card");
+
+const FEATURED_LANGUAGE_COUNT = 2;
+
+let options = null;
+let state = {
+  mode: "existing",              // "existing" | "uploaded"
+  video_filename: null,
+  uploaded_video_path: null,
+  uploaded_display_name: null,
+  uploaded_size_bytes: null,
+  target_language_code: null,
+  tone: null,
+  translation_model: null,
+  showAllLanguages: false,
+};
+
+async function loadOptions() {
+  const r = await fetch("/options");
+  options = await r.json();
+
+  // No video pre-selected on purpose - the language/tone section only
+  // reveals once you actually pick or upload one.
+  state.target_language_code = options.languages[0]?.code || null;
+  state.tone = options.default_tone;
+  state.translation_model = options.default_translation_model;
+}
+
+function currentVideoLabel() {
+  if (state.mode === "uploaded") return { name: state.uploaded_display_name, size: state.uploaded_size_bytes };
+  const v = options.videos.find(v => v.filename === state.video_filename);
+  return { name: v?.filename, size: v?.size_bytes };
+}
+
+function videoSrc() {
+  if (state.mode === "uploaded" && state.uploaded_video_path) {
+    return `/source-video?uploaded_video_path=${encodeURIComponent(state.uploaded_video_path)}`;
+  }
+  if (state.video_filename) {
+    return `/source-video?video_filename=${encodeURIComponent(state.video_filename)}`;
+  }
+  return null;
+}
+
+function renderForm() {
+  const src = videoSrc();
+  const label = currentVideoLabel();
+
+  const dropInner = src ? `
+      <video src="${src}" muted></video>
+      <div class="video-overlay">
+        <div>
+          <div class="fname">${esc(label.name || "")}</div>
+          <div class="fmeta">${esc(fmtSize(label.size))}</div>
+        </div>
+        <div class="change-btn">click to change</div>
+      </div>
+      <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.avi,.webm,video/*" />
+    ` : `
+      <div class="drop-icon">&#127916;</div>
+      <div class="drop-text">Drop your video, or <b>browse</b></div>
+      <div class="drop-hint">MP4, MOV, MKV, AVI, WEBM</div>
+      <input type="file" id="file-input" accept=".mp4,.mov,.mkv,.avi,.webm,video/*" />
+    `;
+
+  const existingOpts = options.videos.map(v =>
+    `<option value="${esc(v.filename)}" ${state.mode === "existing" && v.filename === state.video_filename ? "selected" : ""}>${esc(v.filename)} (${esc(fmtSize(v.size_bytes))})</option>`
+  ).join("");
+
+  const featured = options.languages.slice(0, FEATURED_LANGUAGE_COUNT);
+  const rest = options.languages.slice(FEATURED_LANGUAGE_COUNT);
+
+  const langCard = (l) => `
+    <div class="choice-card ${l.code === state.target_language_code ? "selected" : ""}" data-field="target_language_code" data-value="${esc(l.code)}">
+      <div class="cc-check">&#10003;</div>
+      <div class="cc-icon">${esc(LANG_ICONS[l.code] || "Aa")}</div>
+      <div class="cc-label">${esc(l.name)}</div>
+    </div>`;
+
+  const langCards = state.showAllLanguages
+    ? options.languages.map(langCard).join("")
+    : featured.map(langCard).join("") + (rest.length ? `
+      <div class="choice-card more-card" id="lang-more-card">
+        <div class="cc-icon">&#127760;</div>
+        <div class="cc-label">More</div>
+        <div class="cc-sub">${rest.length}+ languages</div>
+      </div>` : "");
+
+  const toneCards = options.tones.map(t => `
+    <div class="choice-card ${t === state.tone ? "selected" : ""}" data-field="tone" data-value="${esc(t)}">
+      <div class="cc-check">&#10003;</div>
+      <div class="cc-icon">${esc(TONE_ICONS[t] || "")}</div>
+      <div class="cc-label">${esc(titleCase(t))}</div>
+    </div>`).join("");
+
+  const modelCards = (options.translation_models || []).map(m => `
+    <div class="choice-card ${m.code === state.translation_model ? "selected" : ""}" data-field="translation_model" data-value="${esc(m.code)}">
+      <div class="cc-check">&#10003;</div>
+      <div class="cc-icon">${m.code === options.default_translation_model ? "&#9889;" : "&#127919;"}</div>
+      <div class="cc-label">${esc(m.name)}</div>
+    </div>`).join("");
+
+  const expandedSections = src ? `
+    <div class="wizard-section wizard-reveal">
+      <div class="label">Language</div>
+      <div class="sub-label">What language should the dub be in?</div>
+      <div class="choice-grid">${langCards}</div>
+    </div>
+
+    <div class="wizard-section wizard-reveal">
+      <div class="label">Tone</div>
+      <div class="sub-label">Translation style</div>
+      <div class="choice-grid">${toneCards}</div>
+    </div>
+
+    <div class="wizard-section wizard-reveal">
+      <div class="label">Translation quality</div>
+      <div class="sub-label">Higher quality catches more of the source's wording, at the cost of a slower draft step</div>
+      <div class="choice-grid">${modelCards}</div>
+    </div>
+
+    <div class="wizard-footer wizard-reveal">
+      <a class="wizard-back" href="/review">&larr; Home</a>
+      <button class="wizard-generate-btn" id="generate-btn">Transcribe &amp; Translate &#9656;</button>
+    </div>
+  ` : "";
+
+  card.innerHTML = `
+    <div class="wizard-title">Upload Your Video</div>
+    <div class="wizard-sub">Drop in your video, captions and translation are set up automatically.</div>
+
+    <div class="wizard-drop ${src ? "has-video" : ""}" id="drop-zone">${dropInner}</div>
+
+    <div style="margin-top:10px;">
+      <select class="flow-select" id="existing-select" style="background:var(--panel-alt); color:var(--text); border-color:var(--panel-border);">
+        <option value="">or choose an existing video...</option>
+        ${existingOpts}
+      </select>
+    </div>
+
+    ${expandedSections}
+    <div class="wizard-error" id="error" style="display:none;"></div>
+  `;
+
+  wire();
+}
+
+function wire() {
+  const dropZone = document.getElementById("drop-zone");
+  const fileInput = document.getElementById("file-input");
+
+  fileInput.addEventListener("change", () => { if (fileInput.files[0]) uploadVideo(fileInput.files[0]); });
+
+  dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.style.borderColor = "var(--accent)"; });
+  dropZone.addEventListener("dragleave", () => { dropZone.style.borderColor = ""; });
+  dropZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropZone.style.borderColor = "";
+    const file = e.dataTransfer.files[0];
+    if (file) uploadVideo(file);
+  });
+
+  document.getElementById("existing-select").addEventListener("change", (e) => {
+    if (!e.target.value) return;
+    state.mode = "existing";
+    state.video_filename = e.target.value;
+    renderForm();
+  });
+
+  document.querySelectorAll(".choice-card[data-field]").forEach(c => {
+    c.addEventListener("click", () => {
+      const field = c.dataset.field;
+      state[field] = c.dataset.value;
+      document.querySelectorAll(`.choice-card[data-field="${field}"]`).forEach(x => x.classList.remove("selected"));
+      c.classList.add("selected");
+    });
+  });
+
+  const moreCard = document.getElementById("lang-more-card");
+  if (moreCard) moreCard.addEventListener("click", () => {
+    state.showAllLanguages = true;
+    renderForm();
+  });
+
+  const generateBtn = document.getElementById("generate-btn");
+  if (generateBtn) generateBtn.addEventListener("click", runDraft);
+}
+
+async function uploadVideo(file) {
+  showError("");
+  const formData = new FormData();
+  formData.append("file", file);
+
+  try {
+    const r = await fetch("/upload", { method: "POST", body: formData });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${r.status}`);
+    }
+    const data = await r.json();
+    state.mode = "uploaded";
+    state.uploaded_video_path = data.uploaded_video_path;
+    state.uploaded_display_name = data.display_name;
+    state.uploaded_size_bytes = file.size;
+    renderForm();
+  } catch (e) {
+    showError("Upload failed: " + e.message);
+  }
+}
+
+function showError(msg) {
+  const el = document.getElementById("error");
+  if (!el) return;
+  el.textContent = msg;
+  el.style.display = msg ? "block" : "none";
+}
+
+const LOADING_STEPS = [
+  { text: "Extracting audio...", pct: 12 },
+  { text: "Transcribing speech...", pct: 45 },
+  { text: "Translating segments...", pct: 78 },
+  { text: "Finalizing draft...", pct: 93 },
+];
+
+let loadingTimer = null;
+
+function renderLoading() {
+  card.innerHTML = `
+    <div class="wizard-loading">
+      <div class="spinner"></div>
+      <div class="status-text" id="loading-text">${LOADING_STEPS[0].text}</div>
+      <div class="status-sub">This runs speech recognition, then translates each line. Usually 10-30s.</div>
+      <div class="wizard-progress-track"><div class="wizard-progress-fill" id="progress-fill"></div></div>
+      <div class="wizard-progress-pct" id="progress-pct">${LOADING_STEPS[0].pct}%</div>
+    </div>
+  `;
+
+  let stepIndex = 0;
+  setProgress(LOADING_STEPS[0].pct);
+
+  loadingTimer = setInterval(() => {
+    stepIndex = Math.min(stepIndex + 1, LOADING_STEPS.length - 1);
+    const step = LOADING_STEPS[stepIndex];
+    const textEl = document.getElementById("loading-text");
+    if (textEl) textEl.textContent = step.text;
+    setProgress(step.pct);
+  }, 3000);
+}
+
+function setProgress(pct) {
+  const fill = document.getElementById("progress-fill");
+  const label = document.getElementById("progress-pct");
+  if (fill) fill.style.width = pct + "%";
+  if (label) label.textContent = pct + "%";
+}
+
+function stopLoadingCycle() {
+  if (loadingTimer) { clearInterval(loadingTimer); loadingTimer = null; }
+}
+
+async function runDraft() {
+  const btn = document.getElementById("generate-btn");
+  if ((!state.video_filename && !state.uploaded_video_path) || !state.target_language_code) {
+    showError("Pick or upload a video, and pick a language, first.");
+    return;
+  }
+
+  btn.disabled = true;
+  renderLoading();
+
+  try {
+    const r = await fetch("/draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        video_filename: state.mode === "existing" ? state.video_filename : null,
+        uploaded_video_path: state.mode === "uploaded" ? state.uploaded_video_path : null,
+        target_language_code: state.target_language_code,
+        tone: state.tone,
+        translation_model: state.translation_model,
+      }),
+    });
+
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${r.status}`);
+    }
+
+    const data = await r.json();
+    stopLoadingCycle();
+    const loadingText = document.getElementById("loading-text");
+    if (loadingText) loadingText.textContent = "Done - opening editor...";
+    setProgress(100);
+    location.href = data.review_url;
+  } catch (e) {
+    stopLoadingCycle();
+    renderForm();
+    showError("Failed: " + e.message);
+  }
+}
+
+(async function init() {
+  await loadOptions();
+  renderForm();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+env/
+
+# Generated job data / caches (large, regenerable)
+data/
+output/
+output_hindi_test.wav
+transcripts/
+translations/
+audio/
+
+# Large vendored binaries / models (download separately)
+vendor/
+voices/
+
+# Inputs (user's local source videos - not project source)
+input/
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Claude Code local state
+.claude/

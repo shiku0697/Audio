@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dubbing Studio</title>
+<link rel="stylesheet" href="/static/studio.css?v=5" />
+</head>
+<body>
+
+<div class="editor-topbar">
+  <div>
+    <div class="brand">DUBBING STUDIO</div>
+    <div class="job-name" id="job-name">Loading...</div>
+  </div>
+  <a class="home-link" href="/review">&larr; Home</a>
+</div>
+
+<div class="editor-grid" id="grid">
+  <div class="clips-col" id="clips-col"></div>
+  <div class="video-col" id="video-col"></div>
+  <div class="action-col" id="action-col"></div>
+</div>
+
+<script>
+const pathParts = location.pathname.split("/").filter(Boolean);
+const jobId = decodeURIComponent(pathParts[1] || "");
+
+const jobNameEl = document.getElementById("job-name");
+const clipsCol = document.getElementById("clips-col");
+const videoCol = document.getElementById("video-col");
+const actionCol = document.getElementById("action-col");
+
+let options = null;
+let currentState = null;
+let currentFeedback = [];
+let synth = {
+  modulation_preset: null, speed_multiplier: 1.0, pitch_semitones: 0.0,
+  tone_preset: "neutral", loudness_normalize: true, room_preset: "dry",
+  clean_background_noise: false, background_mix_mode: "flat", voice_mode: "preset",
+  preserve_background_music: true, crop_preset: "original", trim_end_seconds: null,
+};
+let langChange = { target_language_code: null, translation_model: null };
+let overrideOpen = new Set();
+
+function fmt(n, d = 2) { return Number(n).toFixed(d); }
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+function titleCase(s) { return String(s || "").replace(/\b\w/g, c => c.toUpperCase()); }
+
+async function loadOptions() {
+  const r = await fetch("/options");
+  options = await r.json();
+}
+
+// ============================================================
+// CLIPS LIST (left column)
+// ============================================================
+
+function renderClips(state, feedback) {
+  const synthesized = state.status === "synthesized";
+
+  clipsCol.innerHTML = `
+    <div class="clips-header">Clips (${state.segments.length})</div>
+    <div class="clips-hint">Click any translation to edit it. Save, then Synthesize (or re-synthesize) on the right to apply.</div>
+    ${state.segments.map(seg => renderClip(seg, synthesized, feedback)).join("")}
+  `;
+
+  clipsCol.querySelectorAll(".clip-text").forEach(box => {
+    const index = Number(box.dataset.index);
+    const save = clipsCol.querySelector(`.clip-save[data-index="${index}"]`);
+
+    box.addEventListener("input", () => {
+      save.classList.toggle("show", box.value.trim() !== box.dataset.original);
+    });
+    save.addEventListener("click", () => saveSegmentText(index, box, save));
+  });
+
+  clipsCol.querySelectorAll(".comment-toggle").forEach(t => {
+    t.addEventListener("click", () => {
+      const index = t.dataset.index;
+      const box = clipsCol.querySelector(`.comment-area[data-index="${index}"]`);
+      box.style.display = box.style.display === "none" ? "block" : "none";
+    });
+  });
+
+  clipsCol.querySelectorAll(".comment-save-btn").forEach(btn => {
+    const index = Number(btn.dataset.index);
+    const box = clipsCol.querySelector(`.comment-input[data-index="${index}"]`);
+    const note = clipsCol.querySelector(`.comment-saved[data-index="${index}"]`);
+    btn.addEventListener("click", () => saveComment(index, box, btn, note));
+  });
+
+  clipsCol.querySelectorAll(".override-toggle").forEach(t => {
+    t.addEventListener("click", () => {
+      const index = Number(t.dataset.index);
+      const box = clipsCol.querySelector(`.override-area[data-index="${index}"]`);
+      const willShow = box.style.display === "none";
+      box.style.display = willShow ? "block" : "none";
+      if (willShow) overrideOpen.add(index); else overrideOpen.delete(index);
+    });
+  });
+
+  clipsCol.querySelectorAll(".override-pitch").forEach(input => {
+    input.addEventListener("input", () => {
+      const index = input.dataset.index;
+      clipsCol.querySelector(`.override-pitch-value[data-index="${index}"]`).textContent = fmt(Number(input.value), 1) + " st";
+    });
+  });
+
+  clipsCol.querySelectorAll(".override-speed").forEach(input => {
+    input.addEventListener("input", () => {
+      const index = input.dataset.index;
+      clipsCol.querySelector(`.override-speed-value[data-index="${index}"]`).textContent = fmt(Number(input.value)) + "x";
+    });
+  });
+
+  clipsCol.querySelectorAll('.pill[data-override-field="room_override"]').forEach(pill => {
+    pill.addEventListener("click", () => {
+      const index = pill.dataset.index;
+      clipsCol.querySelectorAll(`.pill[data-override-field="room_override"][data-index="${index}"]`).forEach(p => p.classList.remove("selected"));
+      pill.classList.add("selected");
+    });
+  });
+
+  clipsCol.querySelectorAll(".override-save-btn").forEach(btn => {
+    const index = Number(btn.dataset.index);
+    btn.addEventListener("click", () => saveSegmentOverrides(index, btn));
+  });
+
+  clipsCol.querySelectorAll(".override-clear-btn").forEach(btn => {
+    const index = Number(btn.dataset.index);
+    btn.addEventListener("click", () => saveSegmentOverrides(index, btn, true));
+  });
+}
+
+async function saveSegmentOverrides(index, btn, clear = false) {
+  btn.disabled = true;
+
+  let body = { pitch_semitones: null, speed_multiplier: null, room_preset: null };
+
+  if (!clear) {
+    const pitchInput = clipsCol.querySelector(`.override-pitch[data-index="${index}"]`);
+    const speedInput = clipsCol.querySelector(`.override-speed[data-index="${index}"]`);
+    const roomPill = clipsCol.querySelector(`.pill[data-override-field="room_override"][data-index="${index}"].selected`);
+    body = {
+      pitch_semitones: pitchInput ? Number(pitchInput.value) : null,
+      speed_multiplier: speedInput ? Number(speedInput.value) : null,
+      room_preset: roomPill && roomPill.dataset.value !== "dry" ? roomPill.dataset.value : null,
+    };
+  }
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/segments/${index}/overrides`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${r.status}`);
+    }
+    overrideOpen.add(index);
+    await loadJob();
+  } catch (e) {
+    alert("Could not save clip overrides: " + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderClip(seg, synthesized, feedback) {
+  let fitBadge = "";
+  if (synthesized && seg.tts_duration !== null) {
+    if (seg.translated_text !== seg.synthesized_text) {
+      fitBadge = `<span class="badge modified">edited</span>`;
+    } else if (seg.trimmed) {
+      const overflow = seg.final_overflow_seconds !== undefined ? seg.final_overflow_seconds : seg.overflow_seconds;
+      fitBadge = `<span class="badge clamped" title="Audio was cut short by this much to stay in sync">trimmed -${fmt(overflow)}s</span>`;
+    } else {
+      fitBadge = `<span class="badge ok">OK</span>`;
+    }
+  }
+
+  const flagBadge = seg.translation_flag
+    ? `<span class="badge clamped" title="Word count differs a lot from the source - may have dropped or invented content, worth a look">check translation</span>`
+    : "";
+
+  const history = feedback.filter(f => f.segment_index === seg.index);
+  const historyHtml = history.length
+    ? `<div class="history">${history.map(h => `<div class="item"><span class="ts">${esc((h.created_at||"").slice(0,19).replace("T"," "))}</span>${esc(h.comment)}</div>`).join("")}</div>`
+    : "";
+
+  const hasOverride = seg.pitch_override !== null || seg.speed_override !== null || seg.room_override !== null;
+  const open = overrideOpen.has(seg.index);
+  const roomOptions = (options?.room_presets || ["dry"]);
+  const roomPills = roomOptions.map(r =>
+    `<div class="pill mini ${(seg.room_override || "") === r ? "selected" : ""}" data-override-field="room_override" data-index="${seg.index}" data-value="${esc(r)}">${esc(r === "dry" ? "Job default" : titleCase(r.replace("_"," ")))}</div>`
+  ).join("");
+
+  return `
+    <div class="clip-block">
+      <div class="clip-label">
+        <span>CLIP ${seg.index + 1} - ${fmt(seg.start)}s-${fmt(seg.end)}s</span>
+        ${fitBadge}${flagBadge}
+      </div>
+      <div class="clip-orig">${esc(seg.original_text)}</div>
+      <textarea class="clip-text" data-index="${seg.index}" data-original="${esc(seg.translated_text)}">${esc(seg.translated_text)}</textarea>
+      <button class="clip-save" data-index="${seg.index}">Save translation</button>
+      <div style="margin-top:4px; display:flex; gap:12px;">
+        <span class="comment-toggle" data-index="${seg.index}" style="font-size:11px; color:var(--text-faint); cursor:pointer;">&#128172; comment${history.length ? ` (${history.length})` : ""}</span>
+        <span class="override-toggle" data-index="${seg.index}" style="font-size:11px; color:var(--text-faint); cursor:pointer;">&#127925; tweak this clip${hasOverride ? " (active)" : ""}</span>
+      </div>
+      <div class="comment-area" data-index="${seg.index}" style="display:none; margin-top:6px;">
+        <textarea class="comment-box comment-input" data-index="${seg.index}" placeholder="Comment on this clip..."></textarea>
+        <button class="save-btn comment-save-btn" data-index="${seg.index}">Save</button>
+        <span class="saved-note comment-saved" data-index="${seg.index}" style="display:none">Saved</span>
+        ${historyHtml}
+      </div>
+      <div class="override-area" data-index="${seg.index}" style="display:${open ? "block" : "none"}; margin-top:6px;">
+        <label style="font-size:11px;">Pitch override <span class="override-pitch-value" data-index="${seg.index}">${seg.pitch_override !== null ? fmt(seg.pitch_override, 1) + " st" : "job default"}</span></label>
+        <input type="range" class="override-pitch" data-index="${seg.index}" min="-6" max="6" step="0.5" value="${seg.pitch_override ?? 0}">
+        <label style="font-size:11px;">Speed override <span class="override-speed-value" data-index="${seg.index}">${seg.speed_override !== null ? fmt(seg.speed_override) + "x" : "job default"}</span></label>
+        <input type="range" class="override-speed" data-index="${seg.index}" min="0.7" max="1.5" step="0.05" value="${seg.speed_override ?? 1.0}">
+        <label style="font-size:11px; display:block; margin-top:4px;">Room</label>
+        <div class="pill-group">${roomPills}</div>
+        <button class="save-btn override-save-btn" data-index="${seg.index}" style="margin-top:6px;">Apply to this clip</button>
+        <button class="save-btn override-clear-btn" data-index="${seg.index}" style="margin-top:6px;">Clear overrides</button>
+      </div>
+    </div>
+  `;
+}
+
+async function saveSegmentText(index, box, saveBtn) {
+  const text = box.value.trim();
+  if (!text) return;
+
+  saveBtn.disabled = true;
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/segments/${index}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ translated_text: text }),
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${r.status}`);
+    }
+    await loadJob();
+  } catch (e) {
+    alert("Could not save: " + e.message);
+    saveBtn.disabled = false;
+  }
+}
+
+async function saveComment(index, box, btn, note) {
+  const comment = box.value.trim();
+  if (!comment) return;
+
+  btn.disabled = true;
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ segment_index: index, comment }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+
+    box.value = "";
+    note.style.display = "inline";
+    setTimeout(() => { note.style.display = "none"; }, 2000);
+    await loadJob();
+  } catch (e) {
+    alert("Could not save comment: " + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ============================================================
+// VIDEO (center column)
+// ============================================================
+
+function renderVideo(state) {
+  const synthesized = state.status === "synthesized";
+  const src = synthesized
+    ? `/review/${encodeURIComponent(jobId)}/video`
+    : `/review/${encodeURIComponent(jobId)}/source-video`;
+  const label = synthesized
+    ? `${fmt(state.video_duration)}s - ${esc(state.target_language_name)} dub - ${state.segments.length} clips`
+    : `${fmt(state.video_duration)}s - original (not yet dubbed) - ${state.segments.length} clips`;
+
+  videoCol.innerHTML = `
+    <div class="video-frame">
+      <video controls src="${src}"></video>
+    </div>
+    <div class="video-controls">${label}</div>
+  `;
+}
+
+// ============================================================
+// ACTION PANEL (right column)
+// ============================================================
+
+function renderSynthFields(state) {
+  const cloneSupported = (options.voice_clone_supported_languages || []).includes(state.target_language_code);
+
+  const voicePills = [
+    { v: "preset", label: "Preset voice" },
+    { v: "clone", label: "Clone original speaker" },
+  ].map(({ v, label }) => {
+    const disabled = v === "clone" && !cloneSupported;
+    return `<div class="pill ${synth.voice_mode === v ? "selected" : ""} ${disabled ? "disabled" : ""}" ${disabled ? "" : `data-field="voice_mode" data-value="${v}"`} title="${disabled ? "Voice cloning isn't supported for this language yet" : ""}">${esc(label)}</div>`;
+  }).join("");
+
+  const modPills = options.modulation_presets.map(m =>
+    `<div class="pill ${m === synth.modulation_preset ? "selected" : ""}" data-field="modulation_preset" data-value="${esc(m)}">${esc(titleCase(m))}</div>`
+  ).join("");
+
+  const tonePills = (options.tone_presets || []).map(t =>
+    `<div class="pill ${t === synth.tone_preset ? "selected" : ""}" data-field="tone_preset" data-value="${esc(t)}">${esc(titleCase(t))}</div>`
+  ).join("");
+
+  const roomPills = (options.room_presets || []).map(r =>
+    `<div class="pill ${r === synth.room_preset ? "selected" : ""}" data-field="room_preset" data-value="${esc(r)}">${esc(titleCase(r.replace("_", " ")))}</div>`
+  ).join("");
+
+  const loudnessPills = ["true", "false"].map(v =>
+    `<div class="pill ${String(synth.loudness_normalize) === v ? "selected" : ""}" data-field="loudness_normalize" data-value="${v}">${v === "true" ? "Normalize" : "Off"}</div>`
+  ).join("");
+
+  const denoisePills = ["true", "false"].map(v =>
+    `<div class="pill ${String(synth.clean_background_noise) === v ? "selected" : ""}" data-field="clean_background_noise" data-value="${v}">${v === "true" ? "Clean up noise" : "Off"}</div>`
+  ).join("");
+
+  const musicPills = ["true", "false"].map(v =>
+    `<div class="pill ${String(synth.preserve_background_music) === v ? "selected" : ""}" data-field="preserve_background_music" data-value="${v}">${v === "true" ? "Keep music" : "Replace fully"}</div>`
+  ).join("");
+
+  const duckPills = (options.background_mix_modes || ["flat", "ducked"]).map(m =>
+    `<div class="pill ${synth.background_mix_mode === m ? "selected" : ""}" data-field="background_mix_mode" data-value="${esc(m)}">${m === "ducked" ? "Duck under speech" : "Flat level"}</div>`
+  ).join("");
+
+  const cropPills = options.crop_presets.map(c =>
+    `<div class="pill ${c === synth.crop_preset ? "selected" : ""}" data-field="crop_preset" data-value="${esc(c)}">${esc(c === "original" ? "Original" : c)}</div>`
+  ).join("");
+
+  const trimValue = synth.trim_end_seconds ?? state.video_duration;
+
+  return `
+    <div class="action-field">
+      <label>Voice</label>
+      <div class="pill-group">${voicePills}</div>
+    </div>
+
+    ${synth.voice_mode === "preset" ? `
+    <div class="action-field">
+      <label>Modulation (voice expressiveness)</label>
+      <div class="pill-group">${modPills}</div>
+    </div>
+    ` : ""}
+
+    <div class="action-field">
+      <label>Speed override <span id="speed-value">${fmt(synth.speed_multiplier)}x</span></label>
+      <div class="action-speed-row">
+        <input type="range" id="synth-speed" min="0.8" max="1.3" step="0.05" value="${synth.speed_multiplier}">
+      </div>
+    </div>
+
+    <div class="action-field">
+      <label>Pitch <span id="pitch-value">${fmt(synth.pitch_semitones, 1)} st</span></label>
+      <div class="action-speed-row">
+        <input type="range" id="synth-pitch" min="-6" max="6" step="0.5" value="${synth.pitch_semitones}">
+      </div>
+    </div>
+
+    <div class="action-field">
+      <label>Tone</label>
+      <div class="pill-group">${tonePills}</div>
+    </div>
+
+    <div class="action-field">
+      <label>Room character</label>
+      <div class="pill-group">${roomPills}</div>
+    </div>
+
+    <div class="action-field">
+      <label>Loudness</label>
+      <div class="pill-group">${loudnessPills}</div>
+    </div>
+
+    <div class="action-field">
+      <label>Background audio</label>
+      <div class="pill-group">${musicPills}</div>
+    </div>
+
+    ${synth.preserve_background_music ? `
+    <div class="action-field">
+      <label>Music under speech</label>
+      <div class="pill-group">${duckPills}</div>
+    </div>
+
+    <div class="action-field">
+      <label>Background noise</label>
+      <div class="pill-group">${denoisePills}</div>
+    </div>
+    ` : ""}
+
+    <div class="action-field">
+      <label>Crop</label>
+      <div class="pill-group">${cropPills}</div>
+    </div>
+
+    <div class="action-field">
+      <label>Trim end at <span id="trim-value">${fmt(trimValue, 1)}s</span></label>
+      <div class="action-speed-row">
+        <input type="range" id="synth-trim" min="1" max="${fmt(state.video_duration, 1)}" step="0.5" value="${trimValue}">
+      </div>
+    </div>
+  `;
+}
+
+function renderLanguageChangeSection(state) {
+  const langPills = options.languages.map(l =>
+    `<div class="pill ${l.code === langChange.target_language_code ? "selected" : ""}" data-lang-field="target_language_code" data-value="${esc(l.code)}">${esc(l.name)}</div>`
+  ).join("");
+
+  const currentModel = langChange.translation_model || state.translation_model || options.default_translation_model;
+  const modelPills = (options.translation_models || []).map(m =>
+    `<div class="pill ${m.code === currentModel ? "selected" : ""}" data-lang-field="translation_model" data-value="${esc(m.code)}">${esc(m.name)}</div>`
+  ).join("");
+
+  return `
+    <div class="action-field" style="margin-top:22px; padding-top:18px; border-top:1px solid rgba(255,255,255,0.15);">
+      <label>Translation quality</label>
+      <div class="pill-group">${modelPills}</div>
+    </div>
+
+    <div class="action-field">
+      <label>Change language</label>
+      <div class="pill-group">${langPills}</div>
+      <button class="action-btn secondary" id="lang-change-btn" style="margin-top:10px;">Re-translate &amp; Switch &#9656;</button>
+      <div class="action-status" id="lang-change-status"></div>
+    </div>
+  `;
+}
+
+function renderAction(state) {
+  const synthesized = state.status === "synthesized";
+  const modifiedCount = state.segments.filter(s => s.translated_text !== s.synthesized_text).length;
+
+  if (!options) { actionCol.innerHTML = ""; return; }
+
+  if (!synthesized) {
+    actionCol.className = "action-col";
+    actionCol.innerHTML = `
+      <div class="steps">
+        <h2>Let's synthesize<br>your dub</h2>
+        <ul class="step-list">
+          <li class="done"><span class="num">&#10003;</span> Transcribe</li>
+          <li class="done"><span class="num">&#10003;</span> Translate</li>
+          <li class="done"><span class="num">3</span> Edit translation (optional)</li>
+          <li id="step-synthesize"><span class="num">4</span> Synthesize audio</li>
+          <li><span class="num">5</span> Export</li>
+        </ul>
+      </div>
+
+      ${renderSynthFields(state)}
+
+      <button class="action-btn" id="synth-btn">Synthesize Audio &#9656;</button>
+      <div class="action-status" id="synth-status"></div>
+
+      ${renderLanguageChangeSection(state)}
+      ${renderCommentBox(state)}
+    `;
+  } else {
+    const trimmedCount = state.segments.filter(s => s.trimmed).length;
+    actionCol.className = "action-col ready";
+    actionCol.innerHTML = `
+      <div class="steps">
+        <h2>Your dub<br>is ready</h2>
+        <ul class="step-list">
+          <li class="done"><span class="num">&#10003;</span> Transcribe</li>
+          <li class="done"><span class="num">&#10003;</span> Translate</li>
+          <li class="done"><span class="num">&#10003;</span> Synthesize audio</li>
+          <li class="done"><span class="num">&#10003;</span> Export</li>
+        </ul>
+      </div>
+
+      ${renderSynthFields(state)}
+
+      <a class="action-btn" style="display:block; text-align:center; text-decoration:none;" href="/review/${encodeURIComponent(jobId)}/video" download="${esc(state.output_video_filename || 'dubbed.mp4')}">Export / Download</a>
+      <button class="action-btn secondary" id="synth-btn">${modifiedCount ? `Re-synthesize (${modifiedCount} edited)` : "Re-synthesize"}</button>
+      <div class="action-status" id="synth-status">
+        ${trimmedCount ? `${trimmedCount} of ${state.segments.length} clips were trimmed to stay in sync (audio cut short, no overlap).` : "All clips fit within their time budget - no trimming needed."}
+        ${state.preserve_background_music ? " Background music preserved." : ""}
+      </div>
+
+      ${renderLanguageChangeSection(state)}
+      ${renderCommentBox(state)}
+    `;
+  }
+
+  wireAction();
+}
+
+function renderCommentBox(state) {
+  const general = currentFeedback.filter(f => f.segment_index === null);
+  const historyHtml = general.length
+    ? `<div class="history">${general.map(h => `<div class="item" style="background:rgba(255,255,255,0.08);"><span class="ts">${esc((h.created_at||"").slice(0,19).replace("T"," "))}</span>${esc(h.comment)}</div>`).join("")}</div>`
+    : "";
+
+  return `
+    <div class="action-comment">
+      <label style="display:block; font-size:11px; text-transform:uppercase; letter-spacing:0.04em; opacity:0.85; margin-bottom:6px;">General comment</label>
+      <textarea id="general-comment" placeholder="e.g. overall pacing feels rushed..."></textarea>
+      <button class="action-btn secondary" id="general-save" style="padding:8px;">Save comment</button>
+      ${historyHtml}
+    </div>
+  `;
+}
+
+const BOOLEAN_SYNTH_FIELDS = new Set(["preserve_background_music", "loudness_normalize", "clean_background_noise"]);
+// Changing these can reveal/hide other fields (e.g. voice_mode hides
+// Modulation in clone mode, preserve_background_music hides ducking/denoise),
+// so the whole action panel re-renders instead of just toggling the pill.
+const RERENDER_SYNTH_FIELDS = new Set(["voice_mode", "preserve_background_music"]);
+
+function wireAction() {
+  document.querySelectorAll('.pill[data-field]').forEach(pill => {
+    pill.addEventListener("click", () => {
+      const field = pill.dataset.field;
+      synth[field] = BOOLEAN_SYNTH_FIELDS.has(field) ? pill.dataset.value === "true" : pill.dataset.value;
+
+      if (RERENDER_SYNTH_FIELDS.has(field)) {
+        renderAction(currentState);
+        return;
+      }
+
+      document.querySelectorAll(`.pill[data-field="${field}"]`).forEach(p => p.classList.remove("selected"));
+      pill.classList.add("selected");
+    });
+  });
+
+  document.querySelectorAll('.pill[data-lang-field]').forEach(pill => {
+    pill.addEventListener("click", () => {
+      const field = pill.dataset.langField;
+      langChange[field] = pill.dataset.value;
+      document.querySelectorAll(`.pill[data-lang-field="${field}"]`).forEach(p => p.classList.remove("selected"));
+      pill.classList.add("selected");
+    });
+  });
+
+  const speedInput = document.getElementById("synth-speed");
+  if (speedInput) speedInput.addEventListener("input", () => {
+    synth.speed_multiplier = Number(speedInput.value);
+    document.getElementById("speed-value").textContent = fmt(synth.speed_multiplier) + "x";
+  });
+
+  const pitchInput = document.getElementById("synth-pitch");
+  if (pitchInput) pitchInput.addEventListener("input", () => {
+    synth.pitch_semitones = Number(pitchInput.value);
+    document.getElementById("pitch-value").textContent = fmt(synth.pitch_semitones, 1) + " st";
+  });
+
+  const trimInput = document.getElementById("synth-trim");
+  if (trimInput) trimInput.addEventListener("input", () => {
+    synth.trim_end_seconds = Number(trimInput.value);
+    document.getElementById("trim-value").textContent = fmt(synth.trim_end_seconds, 1) + "s";
+  });
+
+  const btn = document.getElementById("synth-btn");
+  if (btn) btn.addEventListener("click", runSynthesize);
+
+  const langBtn = document.getElementById("lang-change-btn");
+  if (langBtn) langBtn.addEventListener("click", runLanguageChange);
+
+  const generalBtn = document.getElementById("general-save");
+  if (generalBtn) generalBtn.addEventListener("click", () => {
+    const box = document.getElementById("general-comment");
+    saveGeneralComment(box, generalBtn);
+  });
+}
+
+async function saveGeneralComment(box, btn) {
+  const comment = box.value.trim();
+  if (!comment) return;
+  btn.disabled = true;
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ segment_index: null, comment }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    box.value = "";
+    await loadJob();
+  } catch (e) {
+    alert("Could not save comment: " + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function runSynthesize() {
+  const btn = document.getElementById("synth-btn");
+  const status = document.getElementById("synth-status");
+  const stepEl = document.getElementById("step-synthesize");
+  const stepNum = stepEl?.querySelector(".num");
+  const stepNumOriginal = stepNum?.innerHTML;
+
+  btn.disabled = true;
+  status.classList.remove("error");
+  status.textContent = synth.preserve_background_music
+    ? "Synthesizing... separating background music from the original audio takes the longest on the first run (cached after that)."
+    : "Synthesizing... unchanged clips reuse cached audio, so this is quick after a small edit.";
+
+  if (stepEl) stepEl.classList.add("in-progress");
+  if (stepNum) stepNum.innerHTML = '<span class="mini-spinner"></span>';
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/synthesize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(synth),
+    });
+
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${r.status}`);
+    }
+
+    await loadJob();
+  } catch (e) {
+    status.classList.add("error");
+    status.textContent = "Failed: " + e.message;
+    btn.disabled = false;
+    if (stepEl) stepEl.classList.remove("in-progress");
+    if (stepNum && stepNumOriginal !== undefined) stepNum.innerHTML = stepNumOriginal;
+  }
+}
+
+async function runLanguageChange() {
+  const btn = document.getElementById("lang-change-btn");
+  const status = document.getElementById("lang-change-status");
+
+  if (!langChange.target_language_code && !langChange.translation_model) {
+    status.textContent = "Pick a language or translation quality first.";
+    status.classList.add("error");
+    return;
+  }
+
+  const targetLanguage = langChange.target_language_code || currentState.target_language_code;
+
+  btn.disabled = true;
+  status.classList.remove("error");
+  status.textContent = "Re-translating...";
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/language`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        target_language_code: targetLanguage,
+        translation_model: langChange.translation_model || undefined,
+      }),
+    });
+
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${r.status}`);
+    }
+
+    await loadJob();
+  } catch (e) {
+    status.classList.add("error");
+    status.textContent = "Failed: " + e.message;
+    btn.disabled = false;
+  }
+}
+
+// ============================================================
+// MAIN LOAD
+// ============================================================
+
+async function loadJob() {
+  let state, feedback;
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/state`);
+    if (!r.ok) throw new Error(`state ${r.status}`);
+    state = await r.json();
+  } catch (e) {
+    clipsCol.innerHTML = "";
+    videoCol.innerHTML = `<div class="error">Could not load job "${esc(jobId)}".</div>`;
+    actionCol.innerHTML = "";
+    return;
+  }
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/feedback`);
+    feedback = r.ok ? await r.json() : [];
+  } catch (e) {
+    feedback = [];
+  }
+
+  currentState = state;
+  currentFeedback = feedback;
+  synth.modulation_preset = state.modulation_preset || options.default_modulation_preset;
+  synth.speed_multiplier = state.speed_multiplier ?? 1.0;
+  synth.pitch_semitones = state.pitch_semitones ?? 0.0;
+  synth.tone_preset = state.tone_preset || "neutral";
+  synth.loudness_normalize = state.loudness_normalize ?? true;
+  synth.room_preset = state.room_preset || "dry";
+  synth.clean_background_noise = state.clean_background_noise ?? false;
+  synth.background_mix_mode = state.background_mix_mode || "flat";
+  synth.voice_mode = state.voice_mode || "preset";
+  synth.preserve_background_music = state.preserve_background_music ?? true;
+  synth.crop_preset = state.crop_preset || "original";
+  synth.trim_end_seconds = state.trim_end_seconds ?? state.video_duration;
+  langChange.target_language_code = null;
+  langChange.translation_model = null;
+
+  jobNameEl.textContent = `${state.job_id} - ${state.target_language_name} - ${titleCase(state.tone)} tone - ${titleCase(state.status)}`;
+
+  renderClips(state, feedback);
+  renderVideo(state);
+  renderAction(state);
+}
+
+(async function init() {
+  await loadOptions();
+  await loadJob();
+})();
+</script>
+</body>
+</html>
