@@ -132,15 +132,18 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: str
     password: str
+    remember: bool = True
 
 
-def _set_session_cookie(response: JSONResponse, token: str) -> None:
+def _set_session_cookie(response: JSONResponse, token: str, remember: bool = True) -> None:
+    # remember=False sets a session cookie (no Max-Age) - the browser drops
+    # it on close, same "stay signed in" behavior most login forms offer.
     response.set_cookie(
         key=auth_service.SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
         samesite="lax",
-        max_age=auth_service.SESSION_MAX_AGE_SECONDS,
+        max_age=auth_service.SESSION_MAX_AGE_SECONDS if remember else None,
     )
 
 
@@ -166,7 +169,7 @@ def login(payload: LoginIn):
 
     token = auth_service.create_session(user["email"])
     response = JSONResponse({"email": user["email"]})
-    _set_session_cookie(response, token)
+    _set_session_cookie(response, token, remember=payload.remember)
     return response
 
 

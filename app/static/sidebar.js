@@ -34,7 +34,7 @@ async function mountSidebar(activeJobId) {
   }).join("");
 
   host.innerHTML = `
-    <div class="brand">DUBBING STUDIO</div>
+    <a class="brand brand-link" href="/review">audio</a>
 
     <a class="sidebar-new-btn" href="/studio">+ New Run</a>
 

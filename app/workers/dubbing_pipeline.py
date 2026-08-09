@@ -109,7 +109,7 @@ def update_segment_translation(output_dir: Path, index: int, translated_text: st
     for segment in state["segments"]:
         if segment["index"] == index:
             segment["translated_text"] = translated_text
-            segment["translation_flag"] = looks_mismatched(segment["original_text"], translated_text)
+            segment["translation_flag"] = looks_mismatched(segment["original_text"], translated_text, state.get("target_language_code"))
             _save_state(output_dir, state)
             return segment
 
@@ -168,7 +168,7 @@ def run_retranslate_pipeline(
 
     for segment, translated_text in zip(state["segments"], translations):
         segment["translated_text"] = translated_text
-        segment["translation_flag"] = looks_mismatched(segment["original_text"], translated_text)
+        segment["translation_flag"] = looks_mismatched(segment["original_text"], translated_text, target_language_code)
         segment["synthesized_text"] = None
         segment["tts_duration"] = None
         segment["required_speed_factor"] = None
@@ -239,7 +239,7 @@ def run_draft_pipeline(
             "end": segment.end,
             "original_text": segment.text,
             "translated_text": translations[i],
-            "translation_flag": looks_mismatched(segment.text, translations[i]),
+            "translation_flag": looks_mismatched(segment.text, translations[i], target_language_code),
             "synthesized_text": None,
             "tts_duration": None,
             "target_duration": segment.target_duration,

@@ -3,122 +3,134 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Dubbing Studio</title>
+<title>audio</title>
 <style>
+  .top-brand-link {
+    position: fixed; top: 20px; left: 24px; font-size: 15px; font-weight: 700;
+    color: var(--text); text-decoration: none; letter-spacing: -0.01em;
+  }
   :root {
-    --bg: #0b1020;
-    --panel: #131a30;
-    --panel-border: rgba(255,255,255,0.1);
-    --text: #f4f6ff;
-    --text-dim: #aab2cc;
-    --text-faint: #7a83a3;
-    --accent: #4f7cff;
-    --accent-hover: #6a90ff;
-    --error: #ff6b6b;
+    --bg: #f3f4f6;
+    --card: #ffffff;
+    --border: #dcdfe4;
+    --text: #1a1c21;
+    --text-dim: #5f6368;
+    --text-faint: #80868b;
+    --accent: #3b6df0;
+    --accent-hover: #2f56c9;
+    --error-bg: #fdeceb;
+    --error-border: #f3c2bd;
+    --error-text: #c5221f;
   }
   * { box-sizing: border-box; }
   body {
-    margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    background: radial-gradient(circle at 20% 20%, #182247 0%, var(--bg) 55%);
-    color: var(--text); display: flex;
-  }
-  .hero {
-    flex: 1.1; display: flex; flex-direction: column; justify-content: center;
-    padding: 64px 72px; min-width: 0;
-  }
-  .brand { font-size: 13px; letter-spacing: 0.12em; color: var(--text-faint); font-weight: 700; margin-bottom: 28px; }
-  .hero h1 { font-size: clamp(32px, 4vw, 52px); line-height: 1.1; margin: 0 0 20px; }
-  .hero h1 span { color: var(--accent-hover); }
-  .hero p { font-size: 16px; color: var(--text-dim); max-width: 520px; line-height: 1.6; margin: 0 0 32px; }
-  .features { display: grid; gap: 14px; max-width: 480px; }
-  .feature { display: flex; gap: 12px; align-items: flex-start; font-size: 14px; color: var(--text-dim); }
-  .feature .dot {
-    flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
-    background: rgba(79,124,255,0.18); color: var(--accent-hover);
-    display: flex; align-items: center; justify-content: center; font-size: 12px; margin-top: 1px;
+    margin: 0; min-height: 100vh; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; align-items: center; justify-content: center; padding: 24px;
   }
 
-  .panel-wrap {
-    flex: 1; display: flex; align-items: center; justify-content: center;
-    padding: 40px 32px; background: rgba(255,255,255,0.02); border-left: 1px solid var(--panel-border);
-  }
   .auth-card {
-    width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--panel-border);
-    border-radius: 16px; padding: 36px 32px;
+    width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 40px 40px 32px; box-shadow: 0 1px 3px rgba(0,0,0,0.06);
   }
-  .auth-card h2 { margin: 0 0 6px; font-size: 22px; }
-  .auth-card .sub { color: var(--text-faint); font-size: 13px; margin-bottom: 26px; }
+
+  .logo-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 28px; }
+  .logo-mark {
+    width: 32px; height: 32px; border-radius: 8px; background: var(--accent);
+    display: flex; align-items: center; justify-content: center; color: white; font-size: 16px; font-weight: 700;
+  }
+  .logo-text { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+
+  .auth-card h1 { font-size: 20px; font-weight: 600; text-align: center; margin: 0 0 6px; }
+  .auth-card .sub { color: var(--text-dim); font-size: 13px; text-align: center; margin-bottom: 26px; }
 
   .field { margin-bottom: 16px; }
-  .field label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
+  .field label { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
   .field input {
-    width: 100%; padding: 11px 12px; border-radius: 8px; border: 1px solid var(--panel-border);
-    background: rgba(255,255,255,0.04); color: var(--text); font-size: 14px; outline: none;
+    width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: white; color: var(--text); font-size: 14px; outline: none;
   }
-  .field input:focus { border-color: var(--accent); }
+  .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59,109,240,0.15); }
+
+  .options-row { display: flex; align-items: center; justify-content: space-between; margin: -6px 0 20px; }
+  .remember-row { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-dim); }
+  .remember-row input { accent-color: var(--accent); width: 14px; height: 14px; }
 
   .submit-btn {
-    width: 100%; padding: 12px; border: none; border-radius: 8px; background: var(--accent);
-    color: white; font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 6px;
+    width: 100%; padding: 11px; border: none; border-radius: 8px; background: var(--accent);
+    color: white; font-size: 14px; font-weight: 600; cursor: pointer;
   }
   .submit-btn:hover { background: var(--accent-hover); }
   .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
-  .switch-row { text-align: center; margin-top: 18px; font-size: 13px; color: var(--text-faint); }
-  .switch-link { color: var(--accent-hover); cursor: pointer; text-decoration: none; font-weight: 600; }
-  .switch-link:hover { text-decoration: underline; }
+  .divider { display: flex; align-items: center; gap: 12px; margin: 22px 0; color: var(--text-faint); font-size: 12px; }
+  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+  .switch-btn {
+    width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: white;
+    color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .switch-btn:hover { background: #f8f9fa; }
 
   .error-box {
-    display: none; background: rgba(255,107,107,0.12); border: 1px solid rgba(255,107,107,0.35);
-    color: var(--error); font-size: 13px; padding: 10px 12px; border-radius: 8px; margin-bottom: 16px;
+    display: none; background: var(--error-bg); border: 1px solid var(--error-border);
+    color: var(--error-text); font-size: 13px; padding: 10px 12px; border-radius: 8px; margin-bottom: 16px;
   }
 
-  @media (max-width: 860px) {
-    body { flex-direction: column; }
-    .hero { padding: 48px 28px 24px; }
-    .panel-wrap { border-left: none; border-top: 1px solid var(--panel-border); padding: 32px 20px 48px; }
+  .footnote { text-align: center; font-size: 12px; color: var(--text-faint); margin-top: 22px; }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131418; --card: #1c1e24; --border: #2c2f38; --text: #f1f2f4;
+      --text-dim: #b6bac3; --text-faint: #8a8f9a; --accent: #6d94ff; --accent-hover: #8aa8ff;
+      --error-bg: rgba(197,34,31,0.12); --error-border: rgba(197,34,31,0.4); --error-text: #ff8a80;
+    }
+    .field input { background: #14161b; }
+    .switch-btn { background: #14161b; }
+    .switch-btn:hover { background: #1c1e24; }
   }
 </style>
 </head>
 <body>
 
-<div class="hero">
-  <div class="brand">DUBBING STUDIO</div>
-  <h1>Dub any video into<br><span>another language</span>, locally.</h1>
-  <p>Transcribe, translate, and re-voice your videos entirely on your own machine - no footage or audio ever leaves your computer.</p>
-  <div class="features">
-    <div class="feature"><span class="dot">&#10003;</span> Speech-to-text, translation, and voice synthesis run locally</div>
-    <div class="feature"><span class="dot">&#10003;</span> Tune pitch, tone, room character, and pacing per clip</div>
-    <div class="feature"><span class="dot">&#10003;</span> Review and edit every translated line before exporting</div>
-  </div>
-</div>
+<a class="top-brand-link" href="/review">audio</a>
 
-<div class="panel-wrap">
-  <div class="auth-card">
-    <div id="card-head">
-      <h2 id="card-title">Welcome back</h2>
-      <div class="sub" id="card-sub">Log in to continue to your projects.</div>
+<div class="auth-card">
+  <div class="logo-row">
+    <div class="logo-mark">a</div>
+    <div class="logo-text">audio</div>
+  </div>
+
+  <h1 id="card-title">Sign in</h1>
+  <div class="sub" id="card-sub">Use your account to continue</div>
+
+  <div class="error-box" id="error-box"></div>
+
+  <form id="auth-form">
+    <div class="field">
+      <label for="email">Email</label>
+      <input type="email" id="email" autocomplete="email" required />
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <input type="password" id="password" autocomplete="current-password" required minlength="8" />
     </div>
 
-    <div class="error-box" id="error-box"></div>
-
-    <form id="auth-form">
-      <div class="field">
-        <label for="email">Email</label>
-        <input type="email" id="email" autocomplete="email" required />
-      </div>
-      <div class="field">
-        <label for="password">Password</label>
-        <input type="password" id="password" autocomplete="current-password" required />
-      </div>
-      <button type="submit" class="submit-btn" id="submit-btn">Log in</button>
-    </form>
-
-    <div class="switch-row">
-      <span id="switch-text">Don't have an account?</span>
-      <a class="switch-link" id="switch-link">Create one</a>
+    <div class="options-row" id="remember-row">
+      <label class="remember-row">
+        <input type="checkbox" id="remember" checked />
+        Stay signed in
+      </label>
     </div>
-  </div>
+
+    <button type="submit" class="submit-btn" id="submit-btn">Sign in</button>
+  </form>
+
+  <div class="divider">or</div>
+
+  <button type="button" class="switch-btn" id="switch-btn">Create an account</button>
+
+  <div class="footnote" id="footnote">This app runs locally - your account only exists on this machine.</div>
 </div>
 
 <script>
@@ -127,35 +139,38 @@
   const form = document.getElementById("auth-form");
   const emailInput = document.getElementById("email");
   const passwordInput = document.getElementById("password");
+  const rememberInput = document.getElementById("remember");
+  const rememberRow = document.getElementById("remember-row");
   const submitBtn = document.getElementById("submit-btn");
   const errorBox = document.getElementById("error-box");
   const cardTitle = document.getElementById("card-title");
   const cardSub = document.getElementById("card-sub");
-  const switchText = document.getElementById("switch-text");
-  const switchLink = document.getElementById("switch-link");
+  const switchBtn = document.getElementById("switch-btn");
 
   function setMode(next) {
     mode = next;
     errorBox.style.display = "none";
+    form.reset();
+    rememberInput.checked = true;
 
     if (mode === "login") {
-      cardTitle.textContent = "Welcome back";
-      cardSub.textContent = "Log in to continue to your projects.";
-      submitBtn.textContent = "Log in";
-      switchText.textContent = "Don't have an account?";
-      switchLink.textContent = "Create one";
+      cardTitle.textContent = "Sign in";
+      cardSub.textContent = "Use your account to continue";
+      submitBtn.textContent = "Sign in";
+      switchBtn.textContent = "Create an account";
       passwordInput.autocomplete = "current-password";
+      rememberRow.style.display = "flex";
     } else {
       cardTitle.textContent = "Create your account";
-      cardSub.textContent = "Set a password with at least 8 characters.";
+      cardSub.textContent = "Use at least 8 characters";
       submitBtn.textContent = "Create account";
-      switchText.textContent = "Already have an account?";
-      switchLink.textContent = "Log in";
+      switchBtn.textContent = "Sign in instead";
       passwordInput.autocomplete = "new-password";
+      rememberRow.style.display = "none";
     }
   }
 
-  switchLink.addEventListener("click", () => setMode(mode === "login" ? "register" : "login"));
+  switchBtn.addEventListener("click", () => setMode(mode === "login" ? "register" : "login"));
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -163,12 +178,14 @@
     submitBtn.disabled = true;
 
     const endpoint = mode === "login" ? "/auth/login" : "/auth/register";
+    const body = { email: emailInput.value, password: passwordInput.value };
+    if (mode === "login") body.remember = rememberInput.checked;
 
     try {
       const r = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: emailInput.value, password: passwordInput.value }),
+        body: JSON.stringify(body),
       });
 
       if (!r.ok) {

@@ -18,17 +18,19 @@ import urllib.request
 from typing import Optional
 
 
-DEFAULT_MODEL = "qwen2.5:3b"
+DEFAULT_MODEL = "qwen2.5:7b"
 OLLAMA_API_URL = "http://localhost:11434/api/generate"
 
 # Model name -> UI label. "qwen2.5:3b" is fast enough to keep the draft step
-# near-instant; "qwen2.5:7b" makes fewer dropped/invented-content mistakes
-# (see translate_text's prompt) at the cost of running partly on CPU on a
-# 4GB-VRAM GPU, so it's noticeably slower per segment - acceptable for a
-# batch job, offered as an opt-in rather than the default.
+# near-instant, but on short/low-context lines it noticeably more often
+# invents words or slips in a stray character from another script. Confirmed
+# in practice that "qwen2.5:7b" makes far fewer of those mistakes, so it's
+# the default even though it's slower per segment (partly CPU on a 4GB-VRAM
+# GPU) - correctness matters more than draft speed here. "qwen2.5:3b"
+# remains available as an explicit opt-in for when speed matters more.
 TRANSLATION_MODELS = {
     "qwen2.5:3b": "Fast",
-    "qwen2.5:7b": "Higher quality (slower)",
+    "qwen2.5:7b": "Higher quality (recommended)",
 }
 
 # Rough spoken pacing used to give the model a concrete length target instead
@@ -202,18 +204,81 @@ def translate_segments(
     return translations
 
 
-def looks_mismatched(source_text: str, translated_text: str) -> bool:
-    """Rough word-count heuristic flagging segments worth a human's second
-    look. Languages differ enough in words-per-meaning that this can't be
-    precise, so the band is deliberately wide - it's meant to catch likely
-    dropped/invented content, not ordinary phrasing differences between
-    languages."""
+# Target language -> Unicode codepoint ranges its script normally falls in.
+# Used to catch stray characters from another script slipping into a
+# translation (e.g. a Cyrillic or Han fragment in Hindi output) - a mistake
+# the word-count ratio alone can't see, since the word count often still
+# matches even when a chunk of the text is in the wrong script entirely.
+_SCRIPT_RANGES: dict[str, list[tuple[int, int]]] = {
+    "en": [(0x0041, 0x024F)],
+    "es": [(0x0041, 0x024F)],
+    "fr": [(0x0041, 0x024F)],
+    "de": [(0x0041, 0x024F)],
+    "hi": [(0x0900, 0x097F)],
+    "kn": [(0x0C80, 0x0CFF)],
+    "ru": [(0x0400, 0x04FF)],
+    "zh": [(0x4E00, 0x9FFF), (0x3400, 0x4DBF)],
+    "bn": [(0x0980, 0x09FF)],
+}
+
+_LATIN_RANGE = (0x0041, 0x024F)
+
+
+def _classify_letter(c: str, target_ranges: list[tuple[int, int]]) -> str:
+    code = ord(c)
+    if any(lo <= code <= hi for lo, hi in target_ranges):
+        return "target"
+    if _LATIN_RANGE[0] <= code <= _LATIN_RANGE[1]:
+        return "latin"
+    return "other"
+
+
+def _has_foreign_script_word(text: str, target_language: str) -> bool:
+    """True if any word in text shows real script contamination. Two
+    patterns count: a word entirely in some third, unrelated script (e.g. a
+    Han fragment in Russian output), or a word that fuses the target
+    script with Latin letters within itself (e.g. Ollama once returned
+    "гosh" for "gosh" - a stray Cyrillic letter glued onto Latin ones). A
+    word that's *entirely* Latin is allowed even for non-Latin targets -
+    brand names, spelled-out numbers, and technical terms routinely stay in
+    Latin script in real translations, so flagging those would drown out
+    actual mistakes."""
+
+    ranges = _SCRIPT_RANGES.get(target_language)
+    if not ranges:
+        return False
+
+    target_is_latin = _LATIN_RANGE in ranges
+
+    for word in text.split():
+        kinds = {_classify_letter(c, ranges) for c in word if c.isalpha()}
+        if not kinds:
+            continue
+        if "other" in kinds:
+            return True
+        if not target_is_latin and "target" in kinds and "latin" in kinds:
+            return True
+
+    return False
+
+
+def looks_mismatched(source_text: str, translated_text: str, target_language: Optional[str] = None) -> bool:
+    """Flags segments worth a human's second look, via two independent
+    checks: a word-count ratio (catches likely dropped/invented content -
+    languages differ enough in words-per-meaning that this band is
+    deliberately wide) and, when target_language is known, a script check
+    (catches stray words in another script mixed into the translation,
+    which a matching word count would otherwise hide)."""
 
     source_words = len(source_text.split())
     translated_words = len(translated_text.split())
 
-    if source_words == 0:
-        return False
+    if source_words > 0:
+        ratio = translated_words / source_words
+        if ratio < 0.4 or ratio > 2.2:
+            return True
 
-    ratio = translated_words / source_words
-    return ratio < 0.4 or ratio > 2.2
+    if target_language and _has_foreign_script_word(translated_text, target_language):
+        return True
+
+    return False

@@ -2,10 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>New Dubbing Run</title>
+<title>audio</title>
 <link rel="stylesheet" href="/static/studio.css?v=6" />
 </head>
 <body>
+
+<a class="brand-link top-brand-link" href="/review">audio</a>
 
 <div class="wizard-shell">
   <div class="wizard-card" id="card"></div>
@@ -242,56 +244,21 @@ function showError(msg) {
   el.style.display = msg ? "block" : "none";
 }
 
-// Arcade-style loader: real falling/stacking tetrominoes whose blocks
-// carry content from whichever pipeline stage is active - waveform bars
-// while extracting audio, letters while transcribing, a glyph from the
-// chosen target language while translating, and checkmarks at the end.
-// It's decorative (timing isn't tied to real backend progress, same as
-// the plain progress bar this replaced) but it tells the story of the run.
+// Loading screen: same stepped status/progress as before, with a small
+// animated doodle sitting in the arcade-style board area for now.
 
 const LOADING_STEPS = [
-  { text: "Extracting audio...", pct: 12, color: "#4f8cff", mode: "wave" },
-  { text: "Transcribing speech...", pct: 45, color: "#2dd4bf", mode: "letter" },
-  { text: "Translating segments...", pct: 78, color: "#f5a623", mode: "lang" },
-  { text: "Finalizing draft...", pct: 93, color: "#3ecf7e", mode: "check" },
+  { text: "Extracting audio...", pct: 12 },
+  { text: "Transcribing speech...", pct: 45 },
+  { text: "Translating segments...", pct: 78 },
+  { text: "Finalizing draft...", pct: 93 },
 ];
-
-const WAVE_GLYPHS = ["â–", "â–‚", "â–ƒ", "â–„", "â–…", "â–†", "â–‡", "â–ˆ"];
-const LETTER_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-
-const TETROMINOES = [
-  [[0, 0], [1, 0], [2, 0], [3, 0]], // I
-  [[0, 0], [1, 0], [0, 1], [1, 1]], // O
-  [[0, 0], [1, 0], [2, 0], [1, 1]], // T
-  [[1, 0], [2, 0], [0, 1], [1, 1]], // S
-  [[0, 0], [1, 0], [1, 1], [2, 1]], // Z
-  [[0, 0], [0, 1], [1, 1], [2, 1]], // J
-  [[2, 0], [0, 1], [1, 1], [2, 1]], // L
-];
-
-const BOARD_COLS = 8;
-const BOARD_ROWS = 14;
-const CELL = 22;
 
 let loadingTimer = null;
-let arcadeGen = 0;
-let arcadeState = null;
 
 function targetLanguageName() {
   const l = options?.languages?.find(l => l.code === state.target_language_code);
   return l?.name || "your language";
-}
-
-function glyphForStage(stepIndex) {
-  const step = LOADING_STEPS[stepIndex];
-  if (step.mode === "wave") return WAVE_GLYPHS[Math.floor(Math.random() * WAVE_GLYPHS.length)];
-  if (step.mode === "letter") return LETTER_GLYPHS[Math.floor(Math.random() * LETTER_GLYPHS.length)];
-  if (step.mode === "lang") {
-    const code = state.target_language_code || "en";
-    const icon = LANG_ICONS[code] || code.toUpperCase();
-    return icon[0];
-  }
-  return "âœ“";
 }
 
 function tipForStage(stepIndex) {
@@ -303,189 +270,42 @@ function tipForStage(stepIndex) {
   }
 }
 
-function renderLoading() {
-  arcadeGen++;
-  const gen = arcadeGen;
-  const boardW = BOARD_COLS * CELL;
-  const boardH = BOARD_ROWS * CELL;
+const ARCADE_DOODLE = `
+  <svg viewBox="0 0 120 120" width="96" height="96" fill="none">
+    <g class="doodle-bob">
+      <circle cx="60" cy="55" r="30" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
+      <circle class="doodle-eye" cx="49" cy="50" r="3.5" fill="var(--accent)"/>
+      <circle class="doodle-eye" cx="71" cy="50" r="3.5" fill="var(--accent)"/>
+      <path d="M46 66 Q60 76 74 66" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
+      <path class="doodle-wave" d="M92 45 Q100 55 92 65" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/>
+      <path class="doodle-wave doodle-wave-2" d="M100 40 Q112 55 100 70" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+  </svg>
+`;
 
+function renderLoading() {
   card.innerHTML = `
     <div class="arcade-loading">
       <div class="arcade-status"><span class="arcade-dot"></span><span id="loading-text">${LOADING_STEPS[0].text}</span></div>
       <div class="arcade-sub" id="loading-tip">${tipForStage(0)}</div>
-      <div class="arcade-board" id="arcade-board" style="width:${boardW}px;height:${boardH}px;background-size:${CELL}px ${CELL}px;">
-        <div class="arcade-landed" id="arcade-landed"></div>
-      </div>
-      <div class="arcade-hud">
-        <div class="arcade-chip">LVL <b id="hud-level">1</b>/4</div>
-        <div class="arcade-chip">SCORE <b id="hud-score">0000</b></div>
-        <div class="arcade-chip arcade-chip-lang">&rarr; <b id="hud-lang">${esc(targetLanguageName())}</b></div>
-      </div>
+      <div class="arcade-board" style="width:220px;height:220px;background-size:22px 22px;">${ARCADE_DOODLE}</div>
       <div class="arcade-bar-track"><div class="arcade-bar-fill" id="progress-fill"></div></div>
       <div class="wizard-progress-pct" id="progress-pct">${LOADING_STEPS[0].pct}%</div>
     </div>
   `;
 
-  arcadeState = {
-    board: Array.from({ length: BOARD_ROWS }, () => Array(BOARD_COLS).fill(null)),
-    stepIndex: 0,
-    score: 0,
-    running: true,
-  };
-
+  let stepIndex = 0;
   setProgress(LOADING_STEPS[0].pct);
 
   loadingTimer = setInterval(() => {
-    if (gen !== arcadeGen) return;
-    arcadeState.stepIndex = Math.min(arcadeState.stepIndex + 1, LOADING_STEPS.length - 1);
-    const step = LOADING_STEPS[arcadeState.stepIndex];
+    stepIndex = Math.min(stepIndex + 1, LOADING_STEPS.length - 1);
+    const step = LOADING_STEPS[stepIndex];
     const textEl = document.getElementById("loading-text");
     const tipEl = document.getElementById("loading-tip");
-    const lvlEl = document.getElementById("hud-level");
     if (textEl) textEl.textContent = step.text;
-    if (tipEl) tipEl.textContent = tipForStage(arcadeState.stepIndex);
-    if (lvlEl) lvlEl.textContent = String(arcadeState.stepIndex + 1);
+    if (tipEl) tipEl.textContent = tipForStage(stepIndex);
     setProgress(step.pct);
   }, 3000);
-
-  spawnPiece(gen);
-}
-
-function updateHudScore() {
-  const el = document.getElementById("hud-score");
-  if (el) el.textContent = String(arcadeState.score).padStart(4, "0");
-}
-
-function renderBoard() {
-  const wrap = document.getElementById("arcade-landed");
-  if (!wrap || !arcadeState) return;
-  let html = "";
-  for (let r = 0; r < BOARD_ROWS; r++) {
-    for (let c = 0; c < BOARD_COLS; c++) {
-      const cell = arcadeState.board[r][c];
-      if (!cell) continue;
-      html += `<div class="arcade-cell" style="left:${c * CELL}px;top:${r * CELL}px;width:${CELL}px;height:${CELL}px;background:${cell.color}22;border-color:${cell.color};color:${cell.color};">${esc(cell.glyph)}</div>`;
-    }
-  }
-  wrap.innerHTML = html;
-}
-
-function spawnPiece(gen) {
-  if (gen !== arcadeGen || !arcadeState || !arcadeState.running) return;
-  const boardEl = document.getElementById("arcade-board");
-  if (!boardEl) return;
-
-  const shape = TETROMINOES[Math.floor(Math.random() * TETROMINOES.length)];
-  const width = Math.max(...shape.map(c => c[0])) + 1;
-  const height = Math.max(...shape.map(c => c[1])) + 1;
-  const startCol = Math.floor(Math.random() * (BOARD_COLS - width + 1));
-
-  const colBottoms = [];
-  for (let dc = 0; dc < width; dc++) {
-    const rowsInCol = shape.filter(c => c[0] === dc).map(c => c[1]);
-    colBottoms[dc] = rowsInCol.length ? Math.max(...rowsInCol) : -1;
-  }
-  let landingRow = BOARD_ROWS;
-  for (let dc = 0; dc < width; dc++) {
-    if (colBottoms[dc] === -1) continue;
-    const boardCol = startCol + dc;
-    let firstOccupied = BOARD_ROWS;
-    for (let r = 0; r < BOARD_ROWS; r++) {
-      if (arcadeState.board[r][boardCol]) { firstOccupied = r; break; }
-    }
-    landingRow = Math.min(landingRow, firstOccupied - 1 - colBottoms[dc]);
-  }
-
-  if (landingRow < 0) { clearBoardBonus(gen); return; }
-
-  const step = LOADING_STEPS[arcadeState.stepIndex];
-  const color = step.color;
-  const cellsData = shape.map(([dc, dr]) => ({ dc, dr, glyph: glyphForStage(arcadeState.stepIndex) }));
-
-  const pieceEl = document.createElement("div");
-  pieceEl.className = "arcade-piece";
-  pieceEl.style.width = (width * CELL) + "px";
-  pieceEl.style.height = (height * CELL) + "px";
-  pieceEl.style.transform = `translateX(${startCol * CELL}px)`;
-  pieceEl.style.top = (-height * CELL) + "px";
-  pieceEl.innerHTML = cellsData.map(c =>
-    `<div class="arcade-cell" style="left:${c.dc * CELL}px;top:${c.dr * CELL}px;width:${CELL}px;height:${CELL}px;background:${color}22;border-color:${color};color:${color};">${esc(c.glyph)}</div>`
-  ).join("");
-  boardEl.appendChild(pieceEl);
-
-  requestAnimationFrame(() => {
-    if (gen !== arcadeGen) return;
-    const duration = 550 + Math.random() * 300;
-    pieceEl.style.transition = `top ${duration}ms cubic-bezier(0.5,0,1,0.5)`;
-    pieceEl.style.top = (landingRow * CELL) + "px";
-
-    const onDone = () => {
-      pieceEl.removeEventListener("transitionend", onDone);
-      if (gen !== arcadeGen || !arcadeState) { pieceEl.remove(); return; }
-      cellsData.forEach(c => {
-        const r = landingRow + c.dr;
-        const col = startCol + c.dc;
-        if (r >= 0 && r < BOARD_ROWS) arcadeState.board[r][col] = { color, glyph: c.glyph };
-      });
-      pieceEl.remove();
-      arcadeState.score += cellsData.length * 10;
-      updateHudScore();
-      renderBoard();
-      handleLineClears(gen);
-    };
-    pieceEl.addEventListener("transitionend", onDone);
-  });
-}
-
-function handleLineClears(gen) {
-  if (gen !== arcadeGen || !arcadeState) return;
-  const fullRows = [];
-  for (let r = 0; r < BOARD_ROWS; r++) {
-    if (arcadeState.board[r].every(cell => cell)) fullRows.push(r);
-  }
-  if (fullRows.length === 0) { scheduleNextPiece(gen); return; }
-
-  const boardEl = document.getElementById("arcade-board");
-  const flashEls = fullRows.map(r => {
-    const el = document.createElement("div");
-    el.className = "arcade-row-flash";
-    el.style.top = (r * CELL) + "px";
-    el.style.height = CELL + "px";
-    boardEl.appendChild(el);
-    return el;
-  });
-  arcadeState.score += fullRows.length * 150;
-  updateHudScore();
-
-  setTimeout(() => {
-    if (gen !== arcadeGen || !arcadeState) return;
-    flashEls.forEach(el => el.remove());
-    const rowsSet = new Set(fullRows);
-    arcadeState.board = arcadeState.board.filter((_, r) => !rowsSet.has(r));
-    while (arcadeState.board.length < BOARD_ROWS) arcadeState.board.unshift(Array(BOARD_COLS).fill(null));
-    renderBoard();
-    scheduleNextPiece(gen);
-  }, 220);
-}
-
-function clearBoardBonus(gen) {
-  const boardEl = document.getElementById("arcade-board");
-  if (!boardEl || gen !== arcadeGen || !arcadeState) return;
-  boardEl.classList.add("arcade-board-flash");
-  arcadeState.score += 500;
-  updateHudScore();
-  setTimeout(() => {
-    if (gen !== arcadeGen || !arcadeState) return;
-    boardEl.classList.remove("arcade-board-flash");
-    arcadeState.board = Array.from({ length: BOARD_ROWS }, () => Array(BOARD_COLS).fill(null));
-    renderBoard();
-    scheduleNextPiece(gen);
-  }, 260);
-}
-
-function scheduleNextPiece(gen) {
-  if (gen !== arcadeGen || !arcadeState || !arcadeState.running) return;
-  setTimeout(() => spawnPiece(gen), 140);
 }
 
 function setProgress(pct) {
@@ -497,8 +317,6 @@ function setProgress(pct) {
 
 function stopLoadingCycle() {
   if (loadingTimer) { clearInterval(loadingTimer); loadingTimer = null; }
-  if (arcadeState) arcadeState.running = false;
-  arcadeGen++;
 }
 
 async function runDraft() {
