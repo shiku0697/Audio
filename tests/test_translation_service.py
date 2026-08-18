@@ -33,9 +33,12 @@ def run():
     if len(translations) != len(SEGMENTS):
         failures.append(f"expected {len(SEGMENTS)} translations, got {len(translations)}")
 
-    for i, (segment, translated) in enumerate(zip(SEGMENTS, translations)):
+    for i, (segment, result) in enumerate(zip(SEGMENTS, translations)):
+        translated = result["translated_text"]
+        back_translation = result["back_translation"]
         print(f"Segment {i}: '{segment['text']}'")
         print(f"  -> '{translated}'")
+        print(f"  <- back-translation: '{back_translation}'")
         print()
 
         if not translated.strip():
@@ -43,6 +46,9 @@ def run():
 
         if translated.strip() == segment["text"].strip():
             failures.append(f"segment {i}: translation identical to source text (looks untranslated)")
+
+        if not back_translation.strip():
+            failures.append(f"segment {i}: empty back-translation")
 
     print("=" * 60)
 

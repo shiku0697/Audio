@@ -17,6 +17,9 @@ audio/
 # Large vendored binaries / models (download separately)
 vendor/
 voices/
+# Converted translation models - rebuilt with the ctranslate2 converter
+# command in app/services/nmt_service.py (1.3GB + 636MB).
+models/
 
 # Inputs (user's local source videos - not project source)
 input/

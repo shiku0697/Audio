@@ -43,6 +43,35 @@ def probe_duration_seconds(media_path: Path) -> float:
     return float(json.loads(result.stdout)["format"]["duration"])
 
 
+def has_video_stream(media_path: Path) -> bool:
+    """False for audio-only sources (mp3/wav/m4a/...), which the pipeline
+    accepts as input just like a video. Cover art counts as audio-only: an
+    mp3's embedded artwork is exposed as a video stream, but it's a single
+    attached picture, not something that can carry a dub."""
+
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error",
+            "-select_streams", "v",
+            "-show_entries", "stream=codec_type:stream_disposition=attached_pic",
+            "-of", "json",
+            str(media_path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    if result.returncode != 0:
+        raise RuntimeError(f"ffprobe failed: {result.stderr}")
+
+    streams = json.loads(result.stdout).get("streams") or []
+
+    return any(
+        not (stream.get("disposition") or {}).get("attached_pic")
+        for stream in streams
+    )
+
+
 def probe_video_dimensions(video_path: Path) -> tuple[int, int]:
     result = subprocess.run(
         [
@@ -356,6 +385,20 @@ CAPTION_FORCE_STYLE = (
 )
 
 
+# Canvas the dubbed track is rendered onto when the source was audio-only,
+# per crop preset. Keeping the output an mp4 (rather than a bare audio file)
+# means the review player, download link and burned-in captions all work for
+# audio jobs without a second code path anywhere downstream.
+AUDIO_CANVAS_COLOR = "0x0b0d11"
+AUDIO_CANVAS_SIZES = {
+    "original": (1280, 720),
+    "16:9": (1280, 720),
+    "9:16": (720, 1280),
+    "1:1": (720, 720),
+    "4:5": (720, 900),
+}
+
+
 def mux_audio_into_video(
     video_path: Path,
     audio_path: Path,
@@ -369,31 +412,47 @@ def mux_audio_into_video(
     video stream is copied untouched (fast, no re-encode) - same as before.
     Cropping or burning in captions forces a re-encode (can't filter with
     stream copy); trimming just caps output duration and works with either
-    path."""
+    path.
+
+    An audio-only source (no video stream at all) gets a plain colored canvas
+    generated at the crop preset's aspect ratio instead of a copied picture,
+    so the rest of the pipeline still ends up with one playable mp4."""
 
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    crop_filter = None
-    if crop_preset != "original":
-        width, height = probe_video_dimensions(video_path)
-        crop_filter = _crop_filter_for_preset(width, height, crop_preset)
+    source_has_video = has_video_stream(video_path)
 
     video_filters = []
-    if crop_filter:
-        video_filters.append(crop_filter)
+
+    if source_has_video:
+        if crop_preset != "original":
+            width, height = probe_video_dimensions(video_path)
+            crop_filter = _crop_filter_for_preset(width, height, crop_preset)
+            if crop_filter:
+                video_filters.append(crop_filter)
+
+        args = ["-i", str(video_path), "-i", str(audio_path)]
+    else:
+        width, height = AUDIO_CANVAS_SIZES.get(crop_preset, AUDIO_CANVAS_SIZES["original"])
+        args = [
+            "-f", "lavfi",
+            "-i", f"color=c={AUDIO_CANVAS_COLOR}:s={width}x{height}:r=25",
+            "-i", str(audio_path),
+        ]
+
     if subtitles_path is not None:
         video_filters.append(f"subtitles='{_escape_subtitles_path(Path(subtitles_path))}':force_style='{CAPTION_FORCE_STYLE}'")
-
-    args = ["-i", str(video_path), "-i", str(audio_path)]
 
     if trim_end_seconds is not None:
         args += ["-t", f"{trim_end_seconds:.6f}"]
 
     args += ["-map", "0:v:0", "-map", "1:a:0"]
 
-    if video_filters:
-        args += ["-vf", ",".join(video_filters), "-c:v", "libx264", "-preset", "fast", "-crf", "20"]
+    if video_filters or not source_has_video:
+        if video_filters:
+            args += ["-vf", ",".join(video_filters)]
+        args += ["-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p"]
     else:
         args += ["-c:v", "copy"]
 

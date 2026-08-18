@@ -1,9 +1,9 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <title>audio</title>
-<link rel="stylesheet" href="/static/studio.css?v=6" />
+<link rel="stylesheet" href="/static/studio.css?v=9" />
 </head>
 <body>
 
@@ -30,6 +30,8 @@ const clipsCol = document.getElementById("clips-col");
 const videoCol = document.getElementById("video-col");
 const actionCol = document.getElementById("action-col");
 
+const LANG_ICONS = { en: "Aa", hi: "अ→Aa", ru: "Я→Aa", es: "Ña", fr: "Fr", de: "De", bn: "আ→Aa" };
+
 let options = null;
 let currentState = null;
 let currentFeedback = [];
@@ -37,11 +39,23 @@ let synth = {
   modulation_preset: null, speed_multiplier: 1.0, pitch_semitones: 0.0,
   tone_preset: "neutral", loudness_normalize: true, room_preset: "dry",
   clean_background_noise: false, background_mix_mode: "flat", voice_mode: "preset",
-  preserve_background_music: true, crop_preset: "original", trim_end_seconds: null,
-  burn_captions: false,
+  preserve_background_music: true, trim_end_seconds: null,
 };
-let langChange = { target_language_code: null, translation_model: null };
+// Language + translation settings, used both for a job's first translation
+// (status="transcribed") and for changing them later - same endpoint
+// either way (POST /review/{job_id}/language). Reset to "nothing picked
+// yet" on every load; renderLanguageChoiceFields falls back to the job's
+// current value, then to the options default.
+let langChange = { target_language_code: null, tone: null, translation_engine: null, remove_filler_words: null };
+const BOOLEAN_LANG_FIELDS = new Set(["remove_filler_words"]);
+// Which languages to caption in, and which of those (if any) gets burned
+// into the picture - saved separately via POST /review/{job_id}/captions,
+// independent of the dub's own language.
+let captionPick = { caption_languages: [], burn_caption_language: null };
 let overrideOpen = new Set();
+// Survives the panel re-renders that follow a save/synthesize, so opening
+// Advanced doesn't snap shut under you.
+let advancedOpen = false;
 
 function fmt(n, d = 2) { return Number(n).toFixed(d); }
 function esc(s) {
@@ -59,13 +73,18 @@ async function loadOptions() {
 // ============================================================
 
 function renderClips(state, feedback) {
+  const transcribedOnly = state.status === "transcribed";
   const synthesized = state.status === "synthesized";
 
   clipsCol.innerHTML = `
     <div class="clips-header">Clips (${state.segments.length})</div>
-    <div class="clips-hint">Click any translation to edit it. Save, then Synthesize (or re-synthesize) on the right to apply.</div>
-    ${state.segments.map(seg => renderClip(seg, synthesized, feedback)).join("")}
+    <div class="clips-hint">${transcribedOnly
+      ? "This is what was transcribed. Pick a language on the right to translate it."
+      : "Click any translation to edit it. Save, then Synthesize (or re-synthesize) on the right to apply."}</div>
+    ${state.segments.map(seg => transcribedOnly ? renderTranscribedClip(seg) : renderClip(seg, synthesized, feedback)).join("")}
   `;
+
+  if (transcribedOnly) return;
 
   clipsCol.querySelectorAll(".clip-text").forEach(box => {
     const index = Number(box.dataset.index);
@@ -135,6 +154,19 @@ function renderClips(state, feedback) {
   });
 }
 
+// A lighter, read-only card for a job that's only been transcribed so far -
+// there's no translation yet to edit, tweak or comment on.
+function renderTranscribedClip(seg) {
+  return `
+    <div class="clip-block">
+      <div class="clip-label">
+        <span>CLIP ${seg.index + 1} - ${fmt(seg.start)}s-${fmt(seg.end)}s</span>
+      </div>
+      <div class="clip-orig">${esc(seg.original_text)}</div>
+    </div>
+  `;
+}
+
 async function saveSegmentOverrides(index, btn, clear = false) {
   btn.disabled = true;
 
@@ -184,7 +216,15 @@ function renderClip(seg, synthesized, feedback) {
   }
 
   const flagBadge = seg.translation_flag
-    ? `<span class="badge clamped" title="Word count differs a lot from the source - may have dropped or invented content, worth a look">check translation</span>`
+    ? `<span class="badge clamped" title="Automated check flagged this line - could be a word-count mismatch, a foreign-script leak, or a meaning mismatch found by back-translating. Worth a look.">check translation</span>`
+    : "";
+
+  const retriedBadge = seg.translation_retried
+    ? `<span class="badge pending" title="The first translation of this line failed the automatic checks, so it was translated again and the better attempt kept">auto-retried</span>`
+    : "";
+
+  const backTranslationHint = seg.translation_flag && seg.back_translation
+    ? `<div class="clip-back-translation" title="This translation, translated back into English by the model - compare it against the original line above">&#8617; reads back as: "${esc(seg.back_translation)}"</div>`
     : "";
 
   const history = feedback.filter(f => f.segment_index === seg.index);
@@ -203,9 +243,10 @@ function renderClip(seg, synthesized, feedback) {
     <div class="clip-block">
       <div class="clip-label">
         <span>CLIP ${seg.index + 1} - ${fmt(seg.start)}s-${fmt(seg.end)}s</span>
-        ${fitBadge}${flagBadge}
+        ${fitBadge}${flagBadge}${retriedBadge}
       </div>
       <div class="clip-orig">${esc(seg.original_text)}</div>
+      ${backTranslationHint}
       <textarea class="clip-text" data-index="${seg.index}" data-original="${esc(seg.translated_text)}">${esc(seg.translated_text)}</textarea>
       <button class="clip-save" data-index="${seg.index}">Save translation</button>
       <div style="margin-top:4px; display:flex; gap:12px;">
@@ -302,19 +343,224 @@ function renderVideo(state) {
 }
 
 // ============================================================
-// ACTION PANEL (right column)
+// LANGUAGE + TRANSLATION SETTINGS
+//
+// Shared between the primary "pick a language" step (status="transcribed")
+// and the secondary "change it later" section, since both submit to the
+// same endpoint with the same shape.
+// ============================================================
+
+function renderLanguageChoiceFields(state) {
+  const effectiveLang = langChange.target_language_code ?? state.target_language_code ?? options.languages[0]?.code;
+  const effectiveTone = langChange.tone ?? state.tone ?? options.default_tone;
+  const effectiveEngine = langChange.translation_engine ?? state.translation_engine ?? options.default_translation_engine;
+  const effectiveFiller = langChange.remove_filler_words ?? state.remove_filler_words ?? false;
+
+  const langPills = options.languages.map(l =>
+    `<div class="pill ${l.code === effectiveLang ? "selected" : ""}" data-lang-field="target_language_code" data-value="${esc(l.code)}">${esc(LANG_ICONS[l.code] || "")} ${esc(l.name)}</div>`
+  ).join("");
+
+  const tonePills = options.tones.map(t =>
+    `<div class="pill ${t === effectiveTone ? "selected" : ""}" data-lang-field="tone" data-value="${esc(t)}">${esc(titleCase(t))}</div>`
+  ).join("");
+
+  const enginePills = (options.translation_engines || []).map(e =>
+    `<div class="pill ${e.code === effectiveEngine ? "selected" : ""}" data-lang-field="translation_engine" data-value="${esc(e.code)}">${esc(e.name)}</div>`
+  ).join("");
+
+  const fillerPills = ["false", "true"].map(v =>
+    `<div class="pill ${String(effectiveFiller) === v ? "selected" : ""}" data-lang-field="remove_filler_words" data-value="${v}">${v === "true" ? "Remove filler words" : "Keep as spoken"}</div>`
+  ).join("");
+
+  return `
+    <div class="action-field">
+      <label>Language</label>
+      <div class="pill-group">${langPills}</div>
+    </div>
+
+    <div class="action-field">
+      <label>Tone</label>
+      <div class="pill-group">${tonePills}</div>
+    </div>
+
+    <div class="action-field">
+      <label>Translator</label>
+      <div class="pill-group">${enginePills}</div>
+    </div>
+
+    <div class="action-field">
+      <label>Speech clean-up</label>
+      <div class="pill-group">${fillerPills}</div>
+    </div>
+  `;
+}
+
+// Primary panel: this job has been transcribed but never translated -
+// picking a language here is what moves it to status="draft".
+function renderLanguageStep(state) {
+  actionCol.className = "action-col";
+  actionCol.innerHTML = `
+    <div class="steps">
+      <h2>Pick a<br>language</h2>
+      <ul class="step-list">
+        <li class="done"><span class="num">&#10003;</span> Transcribe</li>
+        <li id="step-language"><span class="num">2</span> Pick language</li>
+        <li><span class="num">3</span> Edit translation</li>
+        <li><span class="num">4</span> Synthesize audio</li>
+        <li><span class="num">5</span> Export</li>
+      </ul>
+    </div>
+
+    ${renderLanguageChoiceFields(state)}
+
+    <button class="action-btn" id="lang-pick-btn">Translate &#9656;</button>
+    <div class="action-status" id="lang-pick-status"></div>
+  `;
+
+  wireAction();
+}
+
+// Secondary section: change language/tone/translator/quality on a job
+// that's already been translated at least once.
+function renderRetranslateSection(state) {
+  return `
+    <div class="action-field" style="margin-top:22px; padding-top:18px; border-top:1px solid rgba(255,255,255,0.15);">
+      <label style="display:block; margin-bottom:10px;">Change language / translation settings</label>
+      ${renderLanguageChoiceFields(state)}
+      <button class="action-btn secondary" id="lang-change-btn" style="margin-top:10px;">Re-translate &#9656;</button>
+      <div class="action-status" id="lang-change-status"></div>
+    </div>
+  `;
+}
+
+async function runRetranslate() {
+  const btn = document.getElementById("lang-change-btn") || document.getElementById("lang-pick-btn");
+  const status = document.getElementById("lang-change-status") || document.getElementById("lang-pick-status");
+
+  const targetLanguage = langChange.target_language_code || currentState.target_language_code || options.languages[0]?.code;
+
+  if (!targetLanguage) {
+    status.classList.add("error");
+    status.textContent = "Pick a language first.";
+    return;
+  }
+
+  btn.disabled = true;
+  status.classList.remove("error");
+  status.textContent = "Translating...";
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/language`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        target_language_code: targetLanguage,
+        tone: langChange.tone || undefined,
+        translation_engine: langChange.translation_engine || undefined,
+        remove_filler_words: langChange.remove_filler_words === null ? undefined : langChange.remove_filler_words,
+      }),
+    });
+
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${r.status}`);
+    }
+
+    await loadJob();
+  } catch (e) {
+    status.classList.add("error");
+    status.textContent = "Failed: " + e.message;
+    btn.disabled = false;
+  }
+}
+
+// ============================================================
+// CAPTIONS
+//
+// Independent of the dub's own language - which languages to produce a
+// caption track in, and which one (if any) gets burned into the picture.
+// Saved on its own via POST /review/{job_id}/captions, ahead of synthesis.
+// ============================================================
+
+function renderCaptionFields(state) {
+  const allLanguages = options.caption_languages || options.languages || [];
+  const selected = new Set(captionPick.caption_languages);
+
+  const langPills = allLanguages.map(l =>
+    `<div class="pill mini ${selected.has(l.code) ? "selected" : ""}" data-caption-lang="${esc(l.code)}">${esc(l.name)}</div>`
+  ).join("");
+
+  const nameFor = (code) => allLanguages.find(l => l.code === code)?.name || code;
+  const burnChoices = ["", ...captionPick.caption_languages];
+  const burnPills = burnChoices.map(code =>
+    `<div class="pill mini ${(captionPick.burn_caption_language || "") === code ? "selected" : ""}" data-caption-burn="${esc(code)}">${code ? esc(nameFor(code)) : "None"}</div>`
+  ).join("");
+
+  return `
+    <div class="action-field">
+      <label>Caption languages</label>
+      <div class="pill-group">${langPills}</div>
+    </div>
+
+    ${captionPick.caption_languages.length ? `
+    <div class="action-field">
+      <label>Burn into picture</label>
+      <div class="pill-group">${burnPills}</div>
+    </div>` : `<div class="action-field" style="font-size:12px; color:var(--text-faint);">Pick at least one caption language to also burn one into the video.</div>`}
+
+    <button class="action-btn secondary" id="captions-save-btn">Save captions</button>
+    <div class="action-status" id="captions-status"></div>
+  `;
+}
+
+async function runSaveCaptions() {
+  const btn = document.getElementById("captions-save-btn");
+  const status = document.getElementById("captions-status");
+
+  btn.disabled = true;
+  status.classList.remove("error");
+  status.textContent = "Saving captions...";
+
+  try {
+    const r = await fetch(`/review/${encodeURIComponent(jobId)}/captions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        caption_languages: captionPick.caption_languages,
+        burn_caption_language: captionPick.burn_caption_language,
+      }),
+    });
+
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${r.status}`);
+    }
+
+    await loadJob();
+    const status2 = document.getElementById("captions-status");
+    if (status2) status2.textContent = "Saved.";
+  } catch (e) {
+    status.classList.add("error");
+    status.textContent = "Failed: " + e.message;
+  } finally {
+    const btn2 = document.getElementById("captions-save-btn");
+    if (btn2) btn2.disabled = false;
+  }
+}
+
+// ============================================================
+// ACTION PANEL (right column) - voice/audio settings
 // ============================================================
 
 function renderSynthFields(state) {
-  const cloneSupported = (options.voice_clone_supported_languages || []).includes(state.target_language_code);
-
-  const voicePills = [
-    { v: "preset", label: "Preset voice" },
-    { v: "clone", label: "Clone original speaker" },
-  ].map(({ v, label }) => {
-    const disabled = v === "clone" && !cloneSupported;
-    return `<div class="pill ${synth.voice_mode === v ? "selected" : ""} ${disabled ? "disabled" : ""}" ${disabled ? "" : `data-field="voice_mode" data-value="${v}"`} title="${disabled ? "Voice cloning isn't supported for this language yet" : ""}">${esc(label)}</div>`;
-  }).join("");
+  // Not a picker: the voice is matched to the original speaker's pitch
+  // during synthesis, so this just names the one that was matched. Until
+  // this job has been synthesized once there's nothing to name yet.
+  const availableVoices = (options.voices || {})[state.target_language_code] || [];
+  const matchedVoice = availableVoices.find(v => v.name === state.voice_name);
+  const voiceLine = matchedVoice
+    ? `<span class="name">${esc(matchedVoice.label)}</span><span class="how">matched to the original speaker</span>`
+    : `<span class="name">Automatic</span><span class="how">matched to the original speaker when you synthesize</span>`;
 
   const modPills = options.modulation_presets.map(m =>
     `<div class="pill ${m === synth.modulation_preset ? "selected" : ""}" data-field="modulation_preset" data-value="${esc(m)}">${esc(titleCase(m))}</div>`
@@ -344,56 +590,24 @@ function renderSynthFields(state) {
     `<div class="pill ${synth.background_mix_mode === m ? "selected" : ""}" data-field="background_mix_mode" data-value="${esc(m)}">${m === "ducked" ? "Duck under speech" : "Flat level"}</div>`
   ).join("");
 
-  const cropPills = options.crop_presets.map(c =>
-    `<div class="pill ${c === synth.crop_preset ? "selected" : ""}" data-field="crop_preset" data-value="${esc(c)}">${esc(c === "original" ? "Original" : c)}</div>`
-  ).join("");
-
   const trimValue = synth.trim_end_seconds ?? state.video_duration;
 
-  const captionPills = ["true", "false"].map(v =>
-    `<div class="pill ${String(synth.burn_captions) === v ? "selected" : ""}" data-field="burn_captions" data-value="${v}">${v === "true" ? "Burned in" : "Off"}</div>`
-  ).join("");
-
+  // Kept deliberately short: the voice (stated, not chosen), how fast it
+  // speaks, whether the original music stays. Everything else is a
+  // finishing touch and lives under Advanced, which stays closed unless
+  // you open it. Captions and resolution are their own sections now -
+  // resolution is fixed back at the trim step, captions are their own save.
   return `
     <div class="action-field">
       <label>Voice</label>
-      <div class="pill-group">${voicePills}</div>
+      <div class="action-voice">${voiceLine}</div>
     </div>
 
-    ${synth.voice_mode === "preset" ? `
     <div class="action-field">
-      <label>Modulation (voice expressiveness)</label>
-      <div class="pill-group">${modPills}</div>
-    </div>
-    ` : ""}
-
-    <div class="action-field">
-      <label>Speed override <span id="speed-value">${fmt(synth.speed_multiplier)}x</span></label>
+      <label>Speed <span id="speed-value">${fmt(synth.speed_multiplier)}x</span></label>
       <div class="action-speed-row">
         <input type="range" id="synth-speed" min="0.8" max="1.3" step="0.05" value="${synth.speed_multiplier}">
       </div>
-    </div>
-
-    <div class="action-field">
-      <label>Pitch <span id="pitch-value">${fmt(synth.pitch_semitones, 1)} st</span></label>
-      <div class="action-speed-row">
-        <input type="range" id="synth-pitch" min="-6" max="6" step="0.5" value="${synth.pitch_semitones}">
-      </div>
-    </div>
-
-    <div class="action-field">
-      <label>Tone</label>
-      <div class="pill-group">${tonePills}</div>
-    </div>
-
-    <div class="action-field">
-      <label>Room character</label>
-      <div class="pill-group">${roomPills}</div>
-    </div>
-
-    <div class="action-field">
-      <label>Loudness</label>
-      <div class="pill-group">${loudnessPills}</div>
     </div>
 
     <div class="action-field">
@@ -401,67 +615,72 @@ function renderSynthFields(state) {
       <div class="pill-group">${musicPills}</div>
     </div>
 
-    ${synth.preserve_background_music ? `
-    <div class="action-field">
-      <label>Music under speech</label>
-      <div class="pill-group">${duckPills}</div>
-    </div>
+    <button class="action-advanced-toggle ${advancedOpen ? "open" : ""}" id="advanced-toggle">
+      <span class="caret">&#9656;</span> Advanced audio
+    </button>
 
-    <div class="action-field">
-      <label>Background noise</label>
-      <div class="pill-group">${denoisePills}</div>
-    </div>
-    ` : ""}
-
-    <div class="action-field">
-      <label>Crop</label>
-      <div class="pill-group">${cropPills}</div>
-    </div>
-
-    <div class="action-field">
-      <label>Trim end at <span id="trim-value">${fmt(trimValue, 1)}s</span></label>
-      <div class="action-speed-row">
-        <input type="range" id="synth-trim" min="1" max="${fmt(state.video_duration, 1)}" step="0.5" value="${trimValue}">
+    <div id="advanced-fields" style="display:${advancedOpen ? "block" : "none"};">
+      <div class="action-field">
+        <label>Modulation (voice expressiveness)</label>
+        <div class="pill-group">${modPills}</div>
       </div>
-    </div>
 
-    <div class="action-field">
-      <label>Captions on video</label>
-      <div class="pill-group">${captionPills}</div>
-    </div>
-  `;
-}
+      <div class="action-field">
+        <label>Pitch <span id="pitch-value">${fmt(synth.pitch_semitones, 1)} st</span></label>
+        <div class="action-speed-row">
+          <input type="range" id="synth-pitch" min="-6" max="6" step="0.5" value="${synth.pitch_semitones}">
+        </div>
+      </div>
 
-function renderLanguageChangeSection(state) {
-  const langPills = options.languages.map(l =>
-    `<div class="pill ${l.code === langChange.target_language_code ? "selected" : ""}" data-lang-field="target_language_code" data-value="${esc(l.code)}">${esc(l.name)}</div>`
-  ).join("");
+      <div class="action-field">
+        <label>Tone</label>
+        <div class="pill-group">${tonePills}</div>
+      </div>
 
-  const currentModel = langChange.translation_model || state.translation_model || options.default_translation_model;
-  const modelPills = (options.translation_models || []).map(m =>
-    `<div class="pill ${m.code === currentModel ? "selected" : ""}" data-lang-field="translation_model" data-value="${esc(m.code)}">${esc(m.name)}</div>`
-  ).join("");
+      <div class="action-field">
+        <label>Room character</label>
+        <div class="pill-group">${roomPills}</div>
+      </div>
 
-  return `
-    <div class="action-field" style="margin-top:22px; padding-top:18px; border-top:1px solid rgba(255,255,255,0.15);">
-      <label>Translation quality</label>
-      <div class="pill-group">${modelPills}</div>
-    </div>
+      <div class="action-field">
+        <label>Loudness</label>
+        <div class="pill-group">${loudnessPills}</div>
+      </div>
 
-    <div class="action-field">
-      <label>Change language</label>
-      <div class="pill-group">${langPills}</div>
-      <button class="action-btn secondary" id="lang-change-btn" style="margin-top:10px;">Re-translate &amp; Switch &#9656;</button>
-      <div class="action-status" id="lang-change-status"></div>
+      ${synth.preserve_background_music ? `
+      <div class="action-field">
+        <label>Music under speech</label>
+        <div class="pill-group">${duckPills}</div>
+      </div>
+
+      <div class="action-field">
+        <label>Background noise</label>
+        <div class="pill-group">${denoisePills}</div>
+      </div>
+      ` : ""}
+
+      <div class="action-field">
+        <label>Trim end at <span id="trim-value">${fmt(trimValue, 1)}s</span></label>
+        <div class="action-speed-row">
+          <input type="range" id="synth-trim" min="1" max="${fmt(state.video_duration, 1)}" step="0.5" value="${trimValue}">
+        </div>
+      </div>
     </div>
   `;
 }
 
 function renderAction(state) {
+  if (!options) { actionCol.innerHTML = ""; return; }
+
+  // A job that's only been transcribed has nothing to synthesize yet -
+  // picking a language is the whole action here.
+  if (state.status === "transcribed") {
+    renderLanguageStep(state);
+    return;
+  }
+
   const synthesized = state.status === "synthesized";
   const modifiedCount = state.segments.filter(s => s.translated_text !== s.synthesized_text).length;
-
-  if (!options) { actionCol.innerHTML = ""; return; }
 
   if (!synthesized) {
     actionCol.className = "action-col";
@@ -470,8 +689,8 @@ function renderAction(state) {
         <h2>Let's synthesize<br>your dub</h2>
         <ul class="step-list">
           <li class="done"><span class="num">&#10003;</span> Transcribe</li>
-          <li class="done"><span class="num">&#10003;</span> Translate</li>
-          <li class="done"><span class="num">3</span> Edit translation (optional)</li>
+          <li class="done"><span class="num">&#10003;</span> Pick language</li>
+          <li class="done"><span class="num">&#10003;</span> Edit translation (optional)</li>
           <li id="step-synthesize"><span class="num">4</span> Synthesize audio</li>
           <li><span class="num">5</span> Export</li>
         </ul>
@@ -482,7 +701,12 @@ function renderAction(state) {
       <button class="action-btn" id="synth-btn">Synthesize Audio &#9656;</button>
       <div class="action-status" id="synth-status"></div>
 
-      ${renderLanguageChangeSection(state)}
+      <div class="action-field" style="margin-top:22px; padding-top:18px; border-top:1px solid rgba(255,255,255,0.15);">
+        <label style="display:block; margin-bottom:10px;">Captions</label>
+        ${renderCaptionFields(state)}
+      </div>
+
+      ${renderRetranslateSection(state)}
       ${renderCommentBox(state)}
     `;
   } else {
@@ -493,7 +717,7 @@ function renderAction(state) {
         <h2>Your dub<br>is ready</h2>
         <ul class="step-list">
           <li class="done"><span class="num">&#10003;</span> Transcribe</li>
-          <li class="done"><span class="num">&#10003;</span> Translate</li>
+          <li class="done"><span class="num">&#10003;</span> Pick language</li>
           <li class="done"><span class="num">&#10003;</span> Synthesize audio</li>
           <li class="done"><span class="num">&#10003;</span> Export</li>
         </ul>
@@ -508,7 +732,12 @@ function renderAction(state) {
         ${state.preserve_background_music ? " Background music preserved." : ""}
       </div>
 
-      ${renderLanguageChangeSection(state)}
+      <div class="action-field" style="margin-top:22px; padding-top:18px; border-top:1px solid rgba(255,255,255,0.15);">
+        <label style="display:block; margin-bottom:10px;">Captions</label>
+        ${renderCaptionFields(state)}
+      </div>
+
+      ${renderRetranslateSection(state)}
       ${renderCommentBox(state)}
     `;
   }
@@ -532,11 +761,11 @@ function renderCommentBox(state) {
   `;
 }
 
-const BOOLEAN_SYNTH_FIELDS = new Set(["preserve_background_music", "loudness_normalize", "clean_background_noise", "burn_captions"]);
-// Changing these can reveal/hide other fields (e.g. voice_mode hides
-// Modulation in clone mode, preserve_background_music hides ducking/denoise),
-// so the whole action panel re-renders instead of just toggling the pill.
-const RERENDER_SYNTH_FIELDS = new Set(["voice_mode", "preserve_background_music"]);
+const BOOLEAN_SYNTH_FIELDS = new Set(["preserve_background_music", "loudness_normalize", "clean_background_noise"]);
+// Turning background music off hides the ducking/denoise fields that only
+// apply to it, so the whole action panel re-renders instead of just
+// toggling the pill.
+const RERENDER_SYNTH_FIELDS = new Set(["preserve_background_music"]);
 
 function wireAction() {
   document.querySelectorAll('.pill[data-field]').forEach(pill => {
@@ -557,10 +786,44 @@ function wireAction() {
   document.querySelectorAll('.pill[data-lang-field]').forEach(pill => {
     pill.addEventListener("click", () => {
       const field = pill.dataset.langField;
-      langChange[field] = pill.dataset.value;
+      langChange[field] = BOOLEAN_LANG_FIELDS.has(field) ? pill.dataset.value === "true" : pill.dataset.value;
+
       document.querySelectorAll(`.pill[data-lang-field="${field}"]`).forEach(p => p.classList.remove("selected"));
       pill.classList.add("selected");
     });
+  });
+
+  document.querySelectorAll('[data-caption-lang]').forEach(pill => {
+    pill.addEventListener("click", () => {
+      const code = pill.dataset.captionLang;
+      const set = new Set(captionPick.caption_languages);
+      if (set.has(code)) {
+        set.delete(code);
+        if (captionPick.burn_caption_language === code) captionPick.burn_caption_language = null;
+      } else {
+        set.add(code);
+      }
+      captionPick.caption_languages = [...set];
+      renderAction(currentState);
+    });
+  });
+
+  document.querySelectorAll('[data-caption-burn]').forEach(pill => {
+    pill.addEventListener("click", () => {
+      captionPick.burn_caption_language = pill.dataset.captionBurn || null;
+      document.querySelectorAll('[data-caption-burn]').forEach(p => p.classList.remove("selected"));
+      pill.classList.add("selected");
+    });
+  });
+
+  const captionsSaveBtn = document.getElementById("captions-save-btn");
+  if (captionsSaveBtn) captionsSaveBtn.addEventListener("click", runSaveCaptions);
+
+  const advancedToggle = document.getElementById("advanced-toggle");
+  if (advancedToggle) advancedToggle.addEventListener("click", () => {
+    advancedOpen = !advancedOpen;
+    advancedToggle.classList.toggle("open", advancedOpen);
+    document.getElementById("advanced-fields").style.display = advancedOpen ? "block" : "none";
   });
 
   const speedInput = document.getElementById("synth-speed");
@@ -584,8 +847,8 @@ function wireAction() {
   const btn = document.getElementById("synth-btn");
   if (btn) btn.addEventListener("click", runSynthesize);
 
-  const langBtn = document.getElementById("lang-change-btn");
-  if (langBtn) langBtn.addEventListener("click", runLanguageChange);
+  const langBtn = document.getElementById("lang-change-btn") || document.getElementById("lang-pick-btn");
+  if (langBtn) langBtn.addEventListener("click", runRetranslate);
 
   const generalBtn = document.getElementById("general-save");
   if (generalBtn) generalBtn.addEventListener("click", () => {
@@ -653,45 +916,6 @@ async function runSynthesize() {
   }
 }
 
-async function runLanguageChange() {
-  const btn = document.getElementById("lang-change-btn");
-  const status = document.getElementById("lang-change-status");
-
-  if (!langChange.target_language_code && !langChange.translation_model) {
-    status.textContent = "Pick a language or translation quality first.";
-    status.classList.add("error");
-    return;
-  }
-
-  const targetLanguage = langChange.target_language_code || currentState.target_language_code;
-
-  btn.disabled = true;
-  status.classList.remove("error");
-  status.textContent = "Re-translating...";
-
-  try {
-    const r = await fetch(`/review/${encodeURIComponent(jobId)}/language`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        target_language_code: targetLanguage,
-        translation_model: langChange.translation_model || undefined,
-      }),
-    });
-
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${r.status}`);
-    }
-
-    await loadJob();
-  } catch (e) {
-    status.classList.add("error");
-    status.textContent = "Failed: " + e.message;
-    btn.disabled = false;
-  }
-}
-
 // ============================================================
 // MAIN LOAD
 // ============================================================
@@ -729,13 +953,13 @@ async function loadJob() {
   synth.background_mix_mode = state.background_mix_mode || "flat";
   synth.voice_mode = state.voice_mode || "preset";
   synth.preserve_background_music = state.preserve_background_music ?? true;
-  synth.crop_preset = state.crop_preset || "original";
   synth.trim_end_seconds = state.trim_end_seconds ?? state.video_duration;
-  synth.burn_captions = state.burn_captions ?? false;
-  langChange.target_language_code = null;
-  langChange.translation_model = null;
+  langChange = { target_language_code: null, tone: null, translation_engine: null, remove_filler_words: null };
+  captionPick.caption_languages = state.caption_languages || [];
+  captionPick.burn_caption_language = state.burn_caption_language || null;
 
-  jobNameEl.textContent = `${state.job_id} - ${state.target_language_name} - ${titleCase(state.tone)} tone - ${titleCase(state.status)}`;
+  const languageLabel = state.target_language_name || "no language yet";
+  jobNameEl.textContent = `${state.job_id} - ${languageLabel} - ${titleCase(state.tone || "")} tone - ${titleCase(state.status)}`;
 
   renderClips(state, feedback);
   renderVideo(state);

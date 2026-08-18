@@ -8,6 +8,7 @@ actual rendered duration, which is what timing_service needs as input.
 
 import wave
 from pathlib import Path
+from typing import Optional
 
 from piper import PiperVoice
 from piper.config import SynthesisConfig
@@ -16,16 +17,59 @@ from piper.config import SynthesisConfig
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 VOICES_DIR = PROJECT_ROOT / "voices"
 
-# language code -> Piper voice name (file stem under voices/)
-VOICE_NAMES = {
-    "en": "en_US-lessac-medium",
-    "hi": "hi_IN-priyamvada-medium",
-    "ru": "ru_RU-irina-medium",
-    "es": "es_ES-davefx-medium",
-    "fr": "fr_FR-siwis-medium",
-    "de": "de_DE-thorsten-medium",
-    "bn": "bn_BD-google-medium",
+# language code -> the Piper voices available for it (file stems under
+# voices/), best-supported first. The first entry is that language's
+# default, deliberately kept as the single voice each language shipped with
+# before multiple voices existed, so old jobs re-synthesize identically.
+#
+# Each entry is (voice name, label, gender). The gender is what
+# voice_match_service matches against the original speaker's pitch when it
+# picks a job's voice - it's only set where the Piper voice is documented
+# as such, and None where it isn't, rather than guessed from the name.
+# Bengali has exactly one Piper voice published, so it has no alternative
+# to match to either way.
+VOICES = {
+    "en": [
+        ("en_US-lessac-medium", "Lessac - US, female", "female"),
+        ("en_US-ryan-medium", "Ryan - US, male", "male"),
+    ],
+    "hi": [
+        ("hi_IN-priyamvada-medium", "Priyamvada - female", "female"),
+        ("hi_IN-rohan-medium", "Rohan - male", "male"),
+    ],
+    "ru": [
+        ("ru_RU-irina-medium", "Irina - female", "female"),
+        ("ru_RU-dmitri-medium", "Dmitri - male", "male"),
+    ],
+    "es": [
+        ("es_ES-davefx-medium", "DaveFX - Spain, male", "male"),
+        ("es_AR-daniela-high", "Daniela - Argentina, female", "female"),
+    ],
+    "fr": [
+        ("fr_FR-siwis-medium", "Siwis - female", "female"),
+        ("fr_FR-tom-medium", "Tom - male", "male"),
+    ],
+    "de": [
+        ("de_DE-thorsten-medium", "Thorsten - male", "male"),
+        ("de_DE-kerstin-low", "Kerstin - female", "female"),
+    ],
+    # Only one Chinese voice: the other published zh_CN voices (chaowen,
+    # xiao_ya) declare phoneme_type "pinyin", which Piper can only render
+    # via the optional g2pw package - not installed here, so they raise
+    # "No module named 'g2pw'" at synthesis. Huayan uses the bundled espeak
+    # backend and works. Install g2pw to unlock the others.
+    "zh": [
+        ("zh_CN-huayan-medium", "Huayan - female", "female"),
+    ],
+    "bn": [
+        ("bn_BD-google-medium", "Google - Bangladesh", None),
+    ],
 }
+
+# language code -> that language's default voice. Kept as its own mapping
+# because callers across main.py use it both to look the default up and as
+# the authoritative "do we support dubbing into this language at all?" set.
+VOICE_NAMES = {code: entries[0][0] for code, entries in VOICES.items()}
 
 DEFAULT_LANGUAGE_CODE = "ru"
 
@@ -40,28 +84,71 @@ MODULATION_PRESETS = {
 }
 DEFAULT_MODULATION_PRESET = "natural"
 
+def list_voices(language_code: str) -> list[dict]:
+    """The voices a language can be dubbed with, as {name, label, gender}
+    dicts, default first. The UI no longer picks between them (the voice is
+    matched to the original speaker automatically) - it uses this to show
+    the label of the voice that was matched."""
+
+    return [
+        {"name": name, "label": label, "gender": gender}
+        for name, label, gender in VOICES.get(language_code, [])
+    ]
+
+
+def resolve_voice_name(language_code: str, voice_name: Optional[str] = None) -> str:
+    """Validate a requested voice against the language that job is dubbing
+    into, falling back to that language's default when none is requested.
+    Rejecting a mismatch here (rather than letting it load) matters because
+    a voice only speaks its own language - handing Hindi text to a Russian
+    voice produces confident-sounding gibberish rather than any error."""
+
+    if language_code not in VOICES:
+        raise ValueError(
+            f"No Piper voice configured for language code '{language_code}'. "
+            f"Available: {list(VOICES)}"
+        )
+
+    if voice_name is None:
+        return VOICE_NAMES[language_code]
+
+    valid = [name for name, _, _ in VOICES[language_code]]
+
+    if voice_name not in valid:
+        raise ValueError(
+            f"Voice '{voice_name}' isn't available for language "
+            f"'{language_code}'. Available: {valid}"
+        )
+
+    return voice_name
+
+
+# Keyed by voice name, not language code: several voices now exist per
+# language, and keying by language would hand back whichever one happened
+# to load first for that language.
 _voices: dict[str, PiperVoice] = {}
 
 
-def get_voice(language_code: str = DEFAULT_LANGUAGE_CODE) -> PiperVoice:
-    if language_code not in _voices:
-        voice_name = VOICE_NAMES.get(language_code)
+def get_voice(language_code: str = DEFAULT_LANGUAGE_CODE, voice_name: Optional[str] = None) -> PiperVoice:
+    voice_name = resolve_voice_name(language_code, voice_name)
 
-        if voice_name is None:
-            raise ValueError(
-                f"No Piper voice configured for language code '{language_code}'. "
-                f"Available: {list(VOICE_NAMES)}"
-            )
-
+    if voice_name not in _voices:
         model_path = VOICES_DIR / f"{voice_name}.onnx"
         config_path = VOICES_DIR / f"{voice_name}.onnx.json"
+
+        if not model_path.exists():
+            raise ValueError(
+                f"Voice '{voice_name}' is configured but not downloaded. "
+                f"Fetch it with: python -m piper.download_voices "
+                f"--download-dir voices {voice_name}"
+            )
 
         print("Loading Piper voice...")
         print(f"Model  : {model_path.name}")
 
-        _voices[language_code] = PiperVoice.load(str(model_path), str(config_path))
+        _voices[voice_name] = PiperVoice.load(str(model_path), str(config_path))
 
-    return _voices[language_code]
+    return _voices[voice_name]
 
 
 def resolve_modulation(voice: PiperVoice, preset: str = DEFAULT_MODULATION_PRESET) -> SynthesisConfig:

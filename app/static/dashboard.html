@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <title>audio</title>
-<link rel="stylesheet" href="/static/studio.css?v=6" />
+<link rel="stylesheet" href="/static/studio.css?v=9" />
 </head>
 <body>
 
@@ -78,12 +78,19 @@ async function load() {
       : `<span class="badge pending">Draft</span>`;
     const overflowBadge = j.overflow_count ? `<span class="badge over">${j.overflow_count} over budget</span>` : "";
 
+    // Jobs whose source was cut out of a longer video during preparation
+    // say which piece they are, so a set of clips from one video reads as a
+    // set rather than as unrelated runs.
+    const clip = j.source_clip;
+    const clipBadge = clip ? `<span class="badge pending">Clip ${clip.index}/${clip.clip_count}</span>` : "";
+    const title = clip ? `${clip.source_display_name} - clip ${clip.index}` : (j.video_filename || j.job_id);
+
     return `
       <a class="project-card" href="/review/${encodeURIComponent(j.job_id)}">
         <div class="thumb" style="background:${thumbGradient(j.job_id)}">${esc(initial)}</div>
-        <div class="title">${esc(j.video_filename || j.job_id)}</div>
+        <div class="title">${esc(title)}</div>
         <div class="subline">${esc(j.target_language_name || j.target_language_code || "")} - ${esc(titleCase(j.tone))} tone - ${esc(j.segment_count || 0)} segments</div>
-        <div class="badges">${statusBadge}${overflowBadge}</div>
+        <div class="badges">${statusBadge}${clipBadge}${overflowBadge}</div>
       </a>`;
   }).join("")}</div>`;
 }

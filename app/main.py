@@ -16,6 +16,7 @@ from app.utils.cuda import setup_cuda_dlls
 setup_cuda_dlls()
 
 import json
+import mimetypes
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,16 +30,29 @@ from pydantic import BaseModel
 
 from app.services import auth_service
 from app.services.transcription_service import transcribe_video
-from app.services.translation_service import LANGUAGES, TONE_INSTRUCTIONS, DEFAULT_TONE, TRANSLATION_MODELS, DEFAULT_MODEL as DEFAULT_TRANSLATION_MODEL
-from app.services.tts_service import VOICE_NAMES, MODULATION_PRESETS, DEFAULT_MODULATION_PRESET
+from app.services.translation_service import LANGUAGES, CAPTION_LANGUAGES, TONE_INSTRUCTIONS, DEFAULT_TONE, TRANSLATION_MODELS, DEFAULT_MODEL as DEFAULT_TRANSLATION_MODEL, TRANSLATION_ENGINES, DEFAULT_ENGINE as DEFAULT_TRANSLATION_ENGINE
+from app.services.tts_service import VOICE_NAMES, MODULATION_PRESETS, DEFAULT_MODULATION_PRESET, list_voices
 from app.services.audio_service import CROP_PRESETS, TONE_PRESETS, ROOM_PRESETS, BACKGROUND_MIX_MODES
 from app.services.voice_clone_service import VOICE_CLONE_SUPPORTED_LANGUAGES
+from app.services.video_prep_service import (
+    ClipPlanError,
+    MediaAnalysisError,
+    MAX_CLIP_COUNT,
+    MIN_CLIP_COUNT,
+    analyze_media,
+    generate_clips,
+    load_clip_metadata,
+    plan_clips,
+    prep_id_for_source,
+)
 from app.workers.dubbing_pipeline import (
+    run_transcribe_pipeline,
     run_draft_pipeline,
     run_synthesis_pipeline,
     run_retranslate_pipeline,
     update_segment_translation,
     update_segment_overrides,
+    update_caption_selection,
     load_state,
 )
 
@@ -57,13 +71,23 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 INPUT_DIR = PROJECT_ROOT / "data" / "inputs"
 OUTPUT_DIR = PROJECT_ROOT / "data" / "outputs"
+# Clips cut out of an uploaded file during preparation (crop/trim/split).
+# Separate from inputs/ so the original upload is never sitting in the same
+# directory as something derived from it - and never overwritten by one.
+CLIPS_DIR = PROJECT_ROOT / "data" / "clips"
 STATIC_DIR = PROJECT_ROOT / "app" / "static"
 LEGACY_INPUT_DIR = PROJECT_ROOT / "input"
 
 ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".avi", ".webm"}
+# Audio-only sources are dubbed by the same pipeline - transcription and
+# translation never needed the picture, and synthesis renders the dubbed
+# audio onto a plain canvas so the review player/export stay unchanged.
+ALLOWED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"}
+ALLOWED_MEDIA_EXTENSIONS = ALLOWED_VIDEO_EXTENSIONS | ALLOWED_AUDIO_EXTENSIONS
 
 INPUT_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+CLIPS_DIR.mkdir(parents=True, exist_ok=True)
 
 # Serves shared CSS/JS (studio.css, sidebar.js) for the Studio/Dashboard
 # pages. Those pages are still returned as HTMLResponse via their own
@@ -218,10 +242,10 @@ async def transcribe(file: UploadFile = File(...)):
 
     extension = Path(file.filename).suffix.lower()
 
-    if extension not in ALLOWED_VIDEO_EXTENSIONS:
+    if extension not in ALLOWED_MEDIA_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported video format: {extension}",
+            detail=f"Unsupported media format: {extension}",
         )
 
     # --------------------------------------------------------
@@ -312,8 +336,8 @@ def _slugify(text: str) -> str:
 
 @app.post("/upload")
 async def upload_video(file: UploadFile = File(...)):
-    """Save a video uploaded from the Studio UI so /generate can dub it -
-    same save pattern as /transcribe, but returns a path for /generate
+    """Save an audio or video file uploaded from the Studio UI so /draft can
+    dub it - same save pattern as /transcribe, but returns a path for /draft
     instead of running transcription immediately."""
 
     if not file.filename:
@@ -321,8 +345,8 @@ async def upload_video(file: UploadFile = File(...)):
 
     extension = Path(file.filename).suffix.lower()
 
-    if extension not in ALLOWED_VIDEO_EXTENSIONS:
-        raise HTTPException(status_code=400, detail=f"Unsupported video format: {extension}")
+    if extension not in ALLOWED_MEDIA_EXTENSIONS:
+        raise HTTPException(status_code=400, detail=f"Unsupported media format: {extension}")
 
     upload_id = uuid4().hex[:12]
     saved_path = INPUT_DIR / f"{upload_id}{extension}"
@@ -331,20 +355,39 @@ async def upload_video(file: UploadFile = File(...)):
         while chunk := await file.read(1024 * 1024):
             buffer.write(chunk)
 
-    print(f"Uploaded video: {file.filename} -> {saved_path}")
+    print(f"Uploaded media: {file.filename} -> {saved_path}")
+
+    # Analyzed here rather than in a second round trip, so the preparation
+    # controls (crop bounds, trim range, "this has no audio track") can be
+    # drawn the moment the file lands. Metadata only - ffprobe reads the
+    # header, never the whole file, so a 4GB upload costs the same as a 4MB
+    # one. A file that can't be read at all is rejected now instead of
+    # failing deep inside transcription later.
+    try:
+        media_info = analyze_media(saved_path)
+    except MediaAnalysisError as exc:
+        saved_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=str(exc))
 
     return {
         "uploaded_video_path": str(saved_path.relative_to(PROJECT_ROOT)),
         "display_name": file.filename,
+        "is_audio": extension in ALLOWED_AUDIO_EXTENSIONS,
+        "prep_id": prep_id_for_source(saved_path),
+        "media_info": media_info,
     }
 
 
 @app.get("/options")
 def get_options():
     videos = [
-        {"filename": p.name, "size_bytes": p.stat().st_size}
+        {
+            "filename": p.name,
+            "size_bytes": p.stat().st_size,
+            "is_audio": p.suffix.lower() in ALLOWED_AUDIO_EXTENSIONS,
+        }
         for p in sorted(LEGACY_INPUT_DIR.glob("*"))
-        if p.suffix.lower() in ALLOWED_VIDEO_EXTENSIONS
+        if p.suffix.lower() in ALLOWED_MEDIA_EXTENSIONS
     ]
 
     return {
@@ -354,12 +397,27 @@ def get_options():
             for code, name in LANGUAGES.items()
             if code in VOICE_NAMES  # only languages we actually have a TTS voice for
         ],
+        # Every language a caption track can be produced in - much longer
+        # than "languages" above, since a caption needs no TTS voice. Dub
+        # languages first (see CAPTION_LANGUAGES), so the language someone
+        # just dubbed into is the obvious first caption choice too.
+        "caption_languages": [
+            {"code": code, "name": name} for code, name in CAPTION_LANGUAGES.items()
+        ],
         "tones": list(TONE_INSTRUCTIONS.keys()),
         "default_tone": DEFAULT_TONE,
         "translation_models": [
             {"code": code, "name": name} for code, name in TRANSLATION_MODELS.items()
         ],
         "default_translation_model": DEFAULT_TRANSLATION_MODEL,
+        "translation_engines": [
+            {"code": code, "name": name} for code, name in TRANSLATION_ENGINES.items()
+        ],
+        "default_translation_engine": DEFAULT_TRANSLATION_ENGINE,
+        # Keyed by language code so the review UI can name the voice a job
+        # was matched with, without another round trip. Not a picker - the
+        # voice is matched to the original speaker, not chosen.
+        "voices": {code: list_voices(code) for code in VOICE_NAMES},
         "modulation_presets": list(MODULATION_PRESETS.keys()),
         "default_modulation_preset": DEFAULT_MODULATION_PRESET,
         "crop_presets": list(CROP_PRESETS.keys()),
@@ -367,24 +425,58 @@ def get_options():
         "room_presets": list(ROOM_PRESETS.keys()),
         "background_mix_modes": BACKGROUND_MIX_MODES,
         "voice_clone_supported_languages": VOICE_CLONE_SUPPORTED_LANGUAGES,
+        # How many clips the preparation step will let someone ask for. A
+        # flat project-level range - deliberately not derived from the
+        # video's duration.
+        "min_clip_count": MIN_CLIP_COUNT,
+        "max_clip_count": MAX_CLIP_COUNT,
     }
 
 
 class DraftIn(BaseModel):
     video_filename: Optional[str] = None          # existing file under input/
     uploaded_video_path: Optional[str] = None      # path returned by /upload, takes priority
-    target_language_code: str
+    # Omitted (or null) means "transcribe only, pick a language later" - the
+    # Studio wizard's flow. Still required in spirit for anyone who wants
+    # the old one-call transcribe+translate behavior; provide it and
+    # nothing else here changes.
+    target_language_code: Optional[str] = None
     tone: str = DEFAULT_TONE
     translation_model: str = DEFAULT_TRANSLATION_MODEL
+    translation_engine: str = DEFAULT_TRANSLATION_ENGINE
+    remove_filler_words: bool = False
+    burn_captions: bool = False
+    dubbing_adaptation: bool = False
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
+def _media_type_for(path: Path) -> str:
+    guessed, _ = mimetypes.guess_type(path.name)
+
+    if guessed:
+        return guessed
+
+    return "audio/mpeg" if path.suffix.lower() in ALLOWED_AUDIO_EXTENSIONS else "video/mp4"
 
 
 def _resolve_video_path(video_filename: Optional[str], uploaded_video_path: Optional[str]) -> Path:
     if uploaded_video_path:
         video_path = (PROJECT_ROOT / uploaded_video_path).resolve()
 
-        try:
-            video_path.relative_to(INPUT_DIR.resolve())
-        except ValueError:
+        # Uploads and the clips cut from them are both valid sources for a
+        # dub - a clip is what /draft is pointed at once the user has
+        # prepared their video. Anything outside those two directories is a
+        # path traversal attempt, not a source.
+        allowed_roots = (INPUT_DIR.resolve(), CLIPS_DIR.resolve())
+
+        if not any(_is_within(video_path, root) for root in allowed_roots):
             raise HTTPException(status_code=400, detail="Invalid uploaded_video_path")
 
         if not video_path.is_file():
@@ -405,19 +497,272 @@ def _resolve_video_path(video_filename: Optional[str], uploaded_video_path: Opti
 
 @app.get("/source-video")
 def source_video(video_filename: Optional[str] = None, uploaded_video_path: Optional[str] = None):
-    """Serves an existing input/ video or a just-uploaded one, for the
-    wizard's preview player before a job exists."""
+    """Serves an existing input/ file or a just-uploaded one, for the
+    wizard's preview player before a job exists. Audio sources are served
+    with an audio content type so the wizard's <audio> player accepts them."""
 
     video_path = _resolve_video_path(video_filename, uploaded_video_path)
-    return FileResponse(video_path, media_type="video/mp4")
+    return FileResponse(video_path, media_type=_media_type_for(video_path))
+
+
+# ============================================================
+# VIDEO PREPARATION - crop / trim / equal split
+#
+# Sits between /upload and /draft: the user frames and cuts their source
+# into clips, then each clip goes through the existing dubbing pipeline on
+# its own. Three endpoints, deliberately split by cost:
+#
+#   GET  /media-info            what is this file (ffprobe, instant)
+#   POST /prepare/preview-clips where would the cuts fall (arithmetic, instant)
+#   POST /prepare/create-clips  actually cut them (ffmpeg, slow)
+#
+# The UI can call the first two as often as it likes while the user drags
+# handles around; only the last one writes anything.
+# ============================================================
+
+class CropIn(BaseModel):
+    enabled: bool = True
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+class TrimIn(BaseModel):
+    start: Optional[float] = None
+    end: Optional[float] = None
+
+
+class PrepareIn(BaseModel):
+    video_filename: Optional[str] = None
+    uploaded_video_path: Optional[str] = None
+    crop: Optional[CropIn] = None
+    trim: Optional[TrimIn] = None
+    clip_count: int = 1
+
+
+def _analyze_or_400(media_path: Path) -> dict:
+    try:
+        return analyze_media(media_path)
+    except MediaAnalysisError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+def _plan_or_400(payload: PrepareIn, media_info: dict) -> dict:
+    try:
+        return plan_clips(
+            media_info,
+            crop=payload.crop.model_dump() if payload.crop else None,
+            trim=payload.trim.model_dump() if payload.trim else None,
+            clip_count=payload.clip_count,
+        )
+    except ClipPlanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/media-info")
+def media_info(video_filename: Optional[str] = None, uploaded_video_path: Optional[str] = None):
+    """Duration, dimensions, frame rate, codecs and whether there's an audio
+    track - for a file already on disk (an existing library file, or an
+    upload from a previous visit). Fresh uploads get this back from /upload
+    directly."""
+
+    media_path = _resolve_video_path(video_filename, uploaded_video_path)
+
+    return {
+        "prep_id": prep_id_for_source(media_path),
+        "media_info": _analyze_or_400(media_path),
+    }
+
+
+@app.post("/prepare/preview-clips")
+def preview_clips(payload: PrepareIn):
+    """Where the cuts would fall for this crop/trim/clip-count, without
+    cutting anything. Safe to call on every slider move - no ffmpeg runs
+    here, so the UI can show live boundaries at no cost."""
+
+    media_path = _resolve_video_path(payload.video_filename, payload.uploaded_video_path)
+    info = _analyze_or_400(media_path)
+
+    return {
+        "prep_id": prep_id_for_source(media_path),
+        "media_info": info,
+        **_plan_or_400(payload, info),
+    }
+
+
+@app.post("/prepare/create-clips")
+def create_clips(payload: PrepareIn):
+    """Cut the real clip files. Re-running this for the same source replaces
+    that source's previous clips (same prep_id directory) - the original
+    upload is only ever read."""
+
+    media_path = _resolve_video_path(payload.video_filename, payload.uploaded_video_path)
+    info = _analyze_or_400(media_path)
+
+    # Validated before any encoding starts, so a bad crop or an impossible
+    # clip count costs nothing and leaves no half-written clip set behind.
+    _plan_or_400(payload, info)
+
+    prep_id = prep_id_for_source(media_path)
+
+    print()
+    print("=" * 60)
+    print("VIDEO PREPARATION - CREATE CLIPS")
+    print(f"Prep ID  : {prep_id}")
+    print(f"Source   : {media_path}")
+    print(f"Crop     : {payload.crop.model_dump() if payload.crop else 'none'}")
+    print(f"Trim     : {payload.trim.model_dump() if payload.trim else 'whole file'}")
+    print(f"Clips    : {payload.clip_count}")
+    print("=" * 60)
+
+    try:
+        metadata = generate_clips(
+            media_path,
+            CLIPS_DIR / prep_id,
+            info,
+            crop=payload.crop.model_dump() if payload.crop else None,
+            trim=payload.trim.model_dump() if payload.trim else None,
+            clip_count=payload.clip_count,
+            source_display_name=media_path.name,
+        )
+    except ClipPlanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        # Raw ffmpeg output goes to the log; the user gets a sentence.
+        print("CREATE CLIPS ERROR:", exc)
+        raise HTTPException(status_code=500, detail="Unable to generate the selected clips. Please try again.")
+
+    return _clip_set_response(metadata)
+
+
+def _clip_set_response(metadata: dict) -> dict:
+    """Clip metadata with the paths the browser needs: one to play the clip,
+    one to hand to /draft."""
+
+    clips = [
+        {
+            **clip,
+            "preview_url": f"/prepare/{metadata['prep_id']}/clips/{clip['clip_id']}/file",
+            "source_path": str(Path(clip["path"]).relative_to(PROJECT_ROOT)),
+        }
+        for clip in metadata["clips"]
+    ]
+
+    return {**metadata, "clips": clips}
+
+
+@app.get("/prepare/{prep_id}/clips")
+def get_clips(prep_id: str):
+    """The clip set previously created for this source, if any."""
+
+    try:
+        metadata = load_clip_metadata(_prep_dir(prep_id))
+    except (FileNotFoundError, json.JSONDecodeError):
+        raise HTTPException(status_code=404, detail="No clips have been created for this video yet")
+
+    return _clip_set_response(metadata)
+
+
+@app.get("/prepare/{prep_id}/clips/{clip_id}/file")
+def get_clip_file(prep_id: str, clip_id: str):
+    """Serves one generated clip so it can be previewed in the browser."""
+
+    if not re.fullmatch(r"clip_\d{3}", clip_id):
+        raise HTTPException(status_code=400, detail="Invalid clip id")
+
+    clip_path = _prep_dir(prep_id) / f"{clip_id}.mp4"
+
+    if not clip_path.is_file():
+        raise HTTPException(status_code=404, detail=f"No such clip: {clip_id}")
+
+    return FileResponse(clip_path, media_type="video/mp4")
+
+
+def _source_clip_for(video_path: Path) -> Optional[dict]:
+    """The clip record for a path under data/clips, or None for anything
+    else (a plain upload, a library file). Missing or unreadable metadata is
+    not an error - the dub works fine without provenance."""
+
+    if not _is_within(video_path.resolve(), CLIPS_DIR.resolve()):
+        return None
+
+    try:
+        metadata = load_clip_metadata(video_path.parent)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return None
+
+    clip = next((c for c in metadata["clips"] if c["file"] == video_path.name), None)
+
+    if clip is None:
+        return None
+
+    return {
+        "prep_id": metadata["prep_id"],
+        "clip_id": clip["clip_id"],
+        "index": clip["index"],
+        "clip_count": metadata["clip_count"],
+        "start": clip["start"],
+        "end": clip["end"],
+        "duration": clip["duration"],
+        "crop": clip["crop"],
+        "source_video": metadata["source_path"],
+        "source_display_name": metadata["source_display_name"],
+    }
+
+
+def _prep_dir(prep_id: str) -> Path:
+    prep_dir = (CLIPS_DIR / prep_id).resolve()
+
+    if not _is_within(prep_dir, CLIPS_DIR.resolve()):
+        raise HTTPException(status_code=400, detail="Invalid prep id")
+
+    if not prep_dir.is_dir():
+        raise HTTPException(status_code=404, detail="No clips have been created for this video yet")
+
+    return prep_dir
 
 
 @app.post("/draft")
 def draft(payload: DraftIn):
-    """Phase 1: transcribe + translate only. Returns editable segments -
-    no TTS/timing/video yet, so this is fast (~10-20s, no audio synthesis)."""
+    """Without target_language_code: transcribe only (the Studio wizard's
+    flow) - fast, no Ollama calls, status="transcribed". Pick a language
+    afterwards via POST /review/{job_id}/language, which works on a job in
+    either status (see run_retranslate_pipeline).
+
+    With target_language_code: the original one-call transcribe + translate
+    behavior, unchanged, for any caller that wants it in a single request."""
 
     video_path = _resolve_video_path(payload.video_filename, payload.uploaded_video_path)
+
+    # A clip prepared by the crop/trim step carries its provenance into the
+    # job, so the editor and any later reprocessing can say which part of
+    # which original video this dub came from. Read off disk rather than
+    # taken from the request - the client can't invent it.
+    source_clip = _source_clip_for(video_path)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+
+    if payload.target_language_code is None:
+        job_id = f"{_slugify(video_path.stem)}_{timestamp}"
+
+        print()
+        print("=" * 60)
+        print("DUBBING STUDIO - TRANSCRIBE")
+        print(f"Job ID   : {job_id}")
+        print(f"Video    : {video_path}")
+        print("=" * 60)
+
+        try:
+            state = run_transcribe_pipeline(
+                video_path=str(video_path),
+                output_dir=str(OUTPUT_DIR / job_id),
+                source_clip=source_clip,
+            )
+        except Exception as exc:
+            print("TRANSCRIBE ERROR:", exc)
+            raise HTTPException(status_code=500, detail=str(exc))
+
+        return {"job_id": job_id, "review_url": f"/review/{job_id}", **state}
 
     if payload.target_language_code not in VOICE_NAMES:
         raise HTTPException(
@@ -431,7 +776,12 @@ def draft(payload: DraftIn):
             detail=f"Unknown translation_model. Available: {list(TRANSLATION_MODELS)}",
         )
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    if payload.translation_engine not in TRANSLATION_ENGINES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown translation_engine. Available: {list(TRANSLATION_ENGINES)}",
+        )
+
     job_id = f"{_slugify(video_path.stem)}_{payload.target_language_code}_{payload.tone}_{timestamp}"
 
     print()
@@ -442,6 +792,9 @@ def draft(payload: DraftIn):
     print(f"Language : {payload.target_language_code}")
     print(f"Tone     : {payload.tone}")
     print(f"Model    : {payload.translation_model}")
+    print(f"Engine   : {payload.translation_engine}")
+    print(f"Fillers  : {'removed' if payload.remove_filler_words else 'kept'}")
+    print(f"Captions : {payload.burn_captions}")
     print("=" * 60)
 
     try:
@@ -451,6 +804,11 @@ def draft(payload: DraftIn):
             target_language_code=payload.target_language_code,
             tone=payload.tone,
             translation_model=payload.translation_model,
+            translation_engine=payload.translation_engine,
+            remove_filler_words=payload.remove_filler_words,
+            burn_captions=payload.burn_captions,
+            dubbing_adaptation=payload.dubbing_adaptation,
+            source_clip=source_clip,
         )
     except Exception as exc:
         print("DRAFT ERROR:", exc)
@@ -527,14 +885,19 @@ class LanguageChangeIn(BaseModel):
     target_language_code: str
     tone: Optional[str] = None
     translation_model: Optional[str] = None
+    translation_engine: Optional[str] = None
+    remove_filler_words: Optional[bool] = None
+    dubbing_adaptation: Optional[bool] = None
 
 
 @app.post("/review/{job_id}/language")
 def change_language(job_id: str, payload: LanguageChangeIn):
-    """Re-translate this job's already-transcribed segments into a
-    different target language, without re-running transcription. Resets
-    the job to draft status - call /synthesize afterwards to generate
-    audio in the new language/voice."""
+    """Translate this job's already-transcribed segments into a target
+    language, without re-running transcription - the *first* translation
+    for a job created via /draft with no language yet (status="transcribed"),
+    and equally how a later language change works (status="draft" or
+    "synthesized"). Either way, resets the job to draft status - call
+    /synthesize afterwards to generate audio in the chosen language/voice."""
 
     job_dir = _job_dir(job_id)
 
@@ -550,11 +913,17 @@ def change_language(job_id: str, payload: LanguageChangeIn):
     if payload.translation_model is not None and payload.translation_model not in TRANSLATION_MODELS:
         raise HTTPException(status_code=400, detail=f"Unknown translation_model. Available: {list(TRANSLATION_MODELS)}")
 
+    if payload.translation_engine is not None and payload.translation_engine not in TRANSLATION_ENGINES:
+        raise HTTPException(status_code=400, detail=f"Unknown translation_engine. Available: {list(TRANSLATION_ENGINES)}")
+
     try:
         state = run_retranslate_pipeline(
             job_dir, payload.target_language_code,
             tone=payload.tone,
             translation_model=payload.translation_model,
+            translation_engine=payload.translation_engine,
+            remove_filler_words=payload.remove_filler_words,
+            dubbing_adaptation=payload.dubbing_adaptation,
         )
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="No draft found for this job yet")
@@ -563,6 +932,33 @@ def change_language(job_id: str, payload: LanguageChangeIn):
         raise HTTPException(status_code=500, detail=str(exc))
 
     return {"job_id": job_id, "review_url": f"/review/{job_id}", **state}
+
+
+class CaptionSelectionIn(BaseModel):
+    caption_languages: list[str] = []
+    burn_caption_language: Optional[str] = None
+
+
+@app.post("/review/{job_id}/captions")
+def set_captions(job_id: str, payload: CaptionSelectionIn):
+    """Which languages this job is captioned in, and which one (if any) is
+    burned into the picture - independent of the dub's own language, so
+    this can be called any time after transcription, not just once a
+    language has been picked."""
+
+    job_dir = _job_dir(job_id)
+
+    try:
+        state = update_caption_selection(
+            job_dir, payload.caption_languages, payload.burn_caption_language,
+        )
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="No draft found for this job yet")
+    except Exception as exc:
+        print("CAPTIONS ERROR:", exc)
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    return state
 
 
 class SynthesizeIn(BaseModel):
@@ -578,7 +974,10 @@ class SynthesizeIn(BaseModel):
     preserve_background_music: bool = True
     crop_preset: str = "original"
     trim_end_seconds: Optional[float] = None
-    burn_captions: bool = False
+    # None means "use whatever the captions step already decided" (see
+    # POST /review/{job_id}/captions) - captions are their own step now,
+    # not a synthesize-time toggle. Pass true/false to override explicitly.
+    burn_captions: Optional[bool] = None
 
 
 @app.post("/review/{job_id}/synthesize")
@@ -624,6 +1023,7 @@ def synthesize(job_id: str, payload: SynthesizeIn):
     print("DUBBING STUDIO - SYNTHESIZE")
     print(f"Job ID     : {job_id}")
     print(f"Voice mode : {payload.voice_mode}")
+    print(f"Voice      : (matched to the original speaker)")
     print(f"Modulation : {payload.modulation_preset}")
     print(f"Speed x    : {payload.speed_multiplier}")
     print(f"Pitch      : {payload.pitch_semitones} semitones")
@@ -655,6 +1055,12 @@ def synthesize(job_id: str, payload: SynthesizeIn):
         )
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="No draft found for this job yet - call /draft first")
+    except ValueError as exc:
+        # The pipeline raises ValueError for rejected settings (an unknown
+        # voice, a voice that doesn't match the job's language, an unknown
+        # preset) - those are bad requests, not server faults.
+        print("SYNTHESIZE REJECTED:", exc)
+        raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         print("SYNTHESIZE ERROR:", exc)
         raise HTTPException(status_code=500, detail=str(exc))
@@ -717,6 +1123,7 @@ def list_jobs():
             "speed_multiplier": state.get("speed_multiplier"),
             "segment_count": len(segments),
             "overflow_count": overflow_count,
+            "source_clip": state.get("source_clip"),
         })
 
     return jobs
@@ -780,7 +1187,7 @@ def review_source_video(job_id: str):
     if not video_path.is_file():
         raise HTTPException(status_code=404, detail="Source video no longer exists on disk")
 
-    return FileResponse(video_path, media_type="video/mp4")
+    return FileResponse(video_path, media_type=_media_type_for(video_path))
 
 
 @app.get("/review/{job_id}/feedback")

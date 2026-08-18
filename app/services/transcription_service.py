@@ -61,6 +61,15 @@ def transcribe_video(video_path: str, output_dir: str):
         str(video),
         beam_size=5,
         vad_filter=True,
+        # Without this, Whisper can get stuck in a loop repeating the same
+        # phrase verbatim across several consecutive segments - confirmed on
+        # a real clip whose last four segments all came back as the exact
+        # same sentence, over audio the model likely had low confidence in
+        # (near-silence/background noise near the clip's end). Blocking a
+        # 3-word phrase from repeating breaks the loop; every other
+        # transcript tested against this (including ones with genuine
+        # short repeated phrases like "Oh, God.") came back unchanged.
+        no_repeat_ngram_size=3,
     )
 
     segments = list(segments)

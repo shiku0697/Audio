@@ -294,6 +294,7 @@ textarea.text-box { min-height: 52px; margin-bottom: 4px; }
 .clip-block.focused { border-left-color: var(--accent); background: rgba(79,140,255,0.06); }
 .clip-block .clip-label { font-size: 10px; letter-spacing: 0.04em; color: var(--text-faint); text-transform: uppercase; margin-bottom: 4px; display: flex; justify-content: space-between; }
 .clip-block .clip-orig { font-size: 11px; color: var(--text-faint); margin-bottom: 4px; }
+.clip-block .clip-back-translation { font-size: 11px; color: var(--clamped); margin-bottom: 4px; font-style: italic; }
 .clip-block textarea.clip-text {
   width: 100%; background: transparent; border: 1px solid transparent; border-radius: 6px;
   color: var(--text); font-family: inherit; font-size: 13px; padding: 4px 6px; resize: none;
@@ -353,6 +354,26 @@ textarea.text-box { min-height: 52px; margin-bottom: 4px; }
 }
 .action-speed-row { display: flex; align-items: center; gap: 10px; }
 .action-speed-row input[type=range] { flex: 1; }
+
+/* The voice isn't chosen here any more - it's matched to the original
+   speaker - so it reads as a stated fact rather than a control. */
+.action-voice {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  background: rgba(0,0,0,0.16); border-radius: 8px; padding: 9px 11px;
+}
+.action-voice .name { font-size: 13px; font-weight: 700; }
+.action-voice .how { font-size: 11px; opacity: 0.75; }
+
+/* Everything past the few settings most jobs touch lives behind this. */
+.action-advanced-toggle {
+  display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: none;
+  color: inherit; font-family: inherit; font-size: 11px; text-transform: uppercase;
+  letter-spacing: 0.04em; opacity: 0.75; cursor: pointer; padding: 10px 0; margin-bottom: 6px;
+  border-top: 1px solid rgba(255,255,255,0.15);
+}
+.action-advanced-toggle:hover { opacity: 1; }
+.action-advanced-toggle .caret { transition: transform 0.15s ease; }
+.action-advanced-toggle.open .caret { transform: rotate(90deg); }
 
 .action-btn {
   width: 100%; background: white; border: none; border-radius: 10px; padding: 14px;
@@ -420,33 +441,83 @@ textarea.text-box { min-height: 52px; margin-bottom: 4px; }
   width: 100%; max-width: 600px; background: var(--panel); border: 1px solid var(--panel-border);
   border-radius: 16px; padding: 28px;
 }
-.wizard-title { font-size: 12px; letter-spacing: 0.08em; font-weight: 700; color: var(--text-dim); text-transform: uppercase; }
-.wizard-sub { font-size: 13px; color: var(--text-dim); margin-top: 4px; margin-bottom: 20px; }
+.wizard-title { font-size: 15px; letter-spacing: 0.11em; font-weight: 600; color: var(--text); text-transform: uppercase; }
+.wizard-sub { font-size: 13px; color: var(--text-dim); margin-top: 6px; margin-bottom: 20px; }
 
 .wizard-drop {
-  border: 1px dashed var(--panel-border); border-radius: 12px; min-height: 200px;
+  border: 1px solid var(--panel-border); border-radius: 14px; min-height: 270px;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; cursor: pointer; text-align: center; padding: 20px; position: relative;
-  background: var(--panel-alt); overflow: hidden;
+  gap: 8px; cursor: pointer; text-align: center; padding: 28px 20px; position: relative;
+  background: var(--panel-alt); overflow: hidden; transition: border-color 0.15s, background 0.15s;
 }
-.wizard-drop:hover { border-color: var(--accent); }
-.wizard-drop input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.wizard-drop .drop-icon { font-size: 28px; opacity: 0.6; }
-.wizard-drop .drop-text { font-size: 13px; color: var(--text); }
-.wizard-drop .drop-text b { color: var(--accent); }
-.wizard-drop .drop-hint { font-size: 12px; color: var(--text-faint); }
-.wizard-drop.has-video { padding: 0; align-items: stretch; justify-content: flex-end; }
-.wizard-drop video { width: 100%; height: 270px; object-fit: cover; border-radius: 12px; }
-.wizard-drop .video-overlay {
-  position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px;
-  background: linear-gradient(0deg, rgba(0,0,0,0.75), transparent);
+.wizard-drop:hover { border-color: #39404f; background: #21252f; }
+.wizard-drop.is-dragging { border-color: var(--accent); background: rgba(79,140,255,0.08); }
+.wizard-card input[type=file] { display: none; }
+
+/* Fanned "Mov / MP3 / Wav" file cards standing in for the media itself */
+.media-stack { position: relative; width: 186px; height: 96px; margin-bottom: 20px; }
+.media-chip {
+  position: absolute; bottom: 0; width: 54px; height: 68px; border-radius: 9px;
+  border: 1px solid var(--panel-border); background: linear-gradient(165deg, #262b36, #1a1e27);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  font-size: 10px; font-weight: 600; color: var(--text-faint); letter-spacing: 0.02em;
+  box-shadow: 0 10px 22px rgba(0,0,0,0.45); transition: transform 0.25s ease;
+}
+.media-chip.left { left: 4px; transform: rotate(-13deg) translateY(-2px); }
+.media-chip.right { right: 4px; transform: rotate(13deg) translateY(-2px); }
+.media-chip.center {
+  left: 50%; margin-left: -31px; width: 62px; height: 80px; z-index: 2;
+  color: var(--text); font-size: 12px; background: linear-gradient(165deg, #2e3441, #1f232d);
+  border-color: #3a4150;
+}
+.media-chip .chip-bar { width: 22px; height: 3px; border-radius: 2px; background: var(--text-faint); opacity: 0.8; }
+.media-chip.center .chip-bar { background: var(--accent); opacity: 1; }
+.wizard-drop:hover .media-chip.left { transform: rotate(-19deg) translate(-8px, -6px); }
+.wizard-drop:hover .media-chip.right { transform: rotate(19deg) translate(8px, -6px); }
+.wizard-drop:hover .media-chip.center { transform: translateY(-4px); }
+
+.wizard-drop .drop-text { font-size: 15px; color: var(--text); }
+.wizard-drop .drop-text b { color: var(--accent); font-weight: 600; }
+.wizard-drop .drop-hint { font-size: 13px; color: var(--text-faint); }
+
+/* Picked state: video keeps its poster preview, audio gets a waveform card */
+.wizard-drop.has-media { padding: 0; align-items: stretch; justify-content: flex-end; cursor: default; }
+.wizard-drop video { width: 100%; height: 270px; object-fit: cover; border-radius: 13px; }
+.wizard-drop .media-overlay {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 14px;
+  background: linear-gradient(0deg, rgba(0,0,0,0.78), transparent);
   display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;
 }
-.wizard-drop .video-overlay .fname { font-size: 12px; color: white; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wizard-drop .video-overlay .fmeta { font-size: 11px; color: rgba(255,255,255,0.7); }
-.wizard-drop .video-overlay .change-btn {
+.wizard-drop .media-overlay .fname { font-size: 12px; color: white; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wizard-drop .media-overlay .fmeta { font-size: 11px; color: rgba(255,255,255,0.7); }
+.change-btn {
   font-size: 11px; color: white; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3);
-  padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  padding: 5px 12px; border-radius: 999px; white-space: nowrap; cursor: pointer;
+}
+.change-btn:hover { background: rgba(255,255,255,0.25); }
+
+.audio-picked {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 16px; padding: 30px 22px; min-height: 270px;
+}
+.audio-wave { display: flex; align-items: center; justify-content: center; gap: 4px; height: 62px; }
+.audio-wave i {
+  display: block; width: 4px; border-radius: 2px; background: var(--accent); opacity: 0.85;
+  animation: wave-pulse 1.4s ease-in-out infinite;
+}
+@keyframes wave-pulse { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1); } }
+.audio-picked .fname { font-size: 14px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audio-picked .fmeta { font-size: 12px; color: var(--text-faint); margin-top: 3px; }
+/* color-scheme keeps Chrome's built-in audio controls dark instead of
+   dropping a white player into the panel */
+.audio-picked audio { width: 100%; max-width: 360px; height: 34px; color-scheme: dark; }
+.audio-picked .change-btn { background: rgba(255,255,255,0.08); border-color: var(--panel-border); color: var(--text-dim); }
+
+.library-row { margin-top: 12px; display: flex; align-items: center; gap: 10px; }
+.library-row .library-label { font-size: 12px; color: var(--text-faint); white-space: nowrap; }
+.library-row select {
+  flex: 1; background: var(--panel-alt); color: var(--text); border: 1px solid var(--panel-border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; font-family: inherit;
 }
 
 .wizard-section { margin-top: 22px; }
@@ -477,6 +548,140 @@ textarea.text-box { min-height: 52px; margin-bottom: 4px; }
   to { opacity: 1; transform: translateY(0); max-height: 600px; }
 }
 .wizard-reveal { animation: reveal-in 0.35s ease-out; overflow: hidden; }
+
+/* ---- Preparation: preview / crop / trim / equal split ----
+
+   All of this lives on the same wizard page as language and tone: one
+   screen, every option, one button at the bottom. The card widens once
+   there's a video on it, because a crop rectangle needs room. */
+
+.wizard-card.wide { max-width: 880px; }
+
+.prep-stat-row { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 12px; }
+.prep-stat .k { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-faint); }
+.prep-stat .v { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.prep-stat .v.accent { color: var(--accent); }
+
+.prep-note { font-size: 12px; color: var(--text-faint); margin-top: 8px; line-height: 1.5; }
+.prep-warning {
+  display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.5;
+  background: rgba(255,107,107,0.1); border: 1px solid rgba(255,107,107,0.35);
+  color: #ffc9c9; border-radius: 10px; padding: 12px 14px; margin-top: 12px;
+}
+.prep-warning b { color: #fff; }
+
+/* Stage: the video with the crop rectangle drawn over it */
+.prep-stage {
+  position: relative; background: #000; border-radius: 12px; overflow: hidden;
+  user-select: none; line-height: 0;
+}
+.prep-stage video { width: 100%; display: block; border-radius: 0; }
+
+.crop-layer { position: absolute; inset: 0; }
+.crop-rect {
+  position: absolute; border: 1px solid rgba(255,255,255,0.9); cursor: move;
+  box-shadow: 0 0 0 9999px rgba(0,0,0,0.55);
+}
+/* Rule-of-thirds guides, drawn inside the rectangle */
+.crop-rect::before, .crop-rect::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+}
+.crop-rect::before {
+  background-image: linear-gradient(rgba(255,255,255,0.25) 1px, transparent 1px);
+  background-size: 100% 33.33%;
+}
+.crop-rect::after {
+  background-image: linear-gradient(90deg, rgba(255,255,255,0.25) 1px, transparent 1px);
+  background-size: 33.33% 100%;
+}
+.crop-handle {
+  position: absolute; width: 14px; height: 14px; background: white; border-radius: 3px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+}
+.crop-handle.nw { left: -7px; top: -7px; cursor: nwse-resize; }
+.crop-handle.ne { right: -7px; top: -7px; cursor: nesw-resize; }
+.crop-handle.sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
+.crop-handle.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.crop-handle.n { left: 50%; margin-left: -7px; top: -7px; cursor: ns-resize; }
+.crop-handle.s { left: 50%; margin-left: -7px; bottom: -7px; cursor: ns-resize; }
+.crop-handle.w { top: 50%; margin-top: -7px; left: -7px; cursor: ew-resize; }
+.crop-handle.e { top: 50%; margin-top: -7px; right: -7px; cursor: ew-resize; }
+
+.crop-size-badge {
+  position: absolute; left: 0; top: -22px; font-size: 10px; color: white; line-height: 1;
+  background: rgba(0,0,0,0.7); padding: 4px 6px; border-radius: 4px; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Small chip-style buttons used by the crop/trim/clip controls */
+.prep-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.prep-pill {
+  background: var(--panel-alt); border: 1px solid var(--panel-border); color: var(--text-dim);
+  padding: 6px 12px; border-radius: 999px; font-size: 12px; font-family: inherit;
+  cursor: pointer; white-space: nowrap;
+}
+.prep-pill:hover { border-color: var(--accent); color: var(--text); }
+.prep-pill.selected { border-color: var(--accent); background: rgba(79,140,255,0.15); color: var(--text); font-weight: 600; }
+.prep-pill.ghost { background: none; }
+
+.prep-player-row {
+  display: flex; align-items: center; gap: 10px; margin-top: 10px;
+  font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums;
+}
+.prep-play-btn {
+  width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; border: 1px solid var(--panel-border);
+  background: var(--panel-alt); color: var(--text); font-size: 12px; cursor: pointer; line-height: 1;
+}
+.prep-play-btn:hover { border-color: var(--accent); }
+
+/* Trim: a full-width track, the selected span, two handles and a playhead */
+.trim-track {
+  position: relative; height: 46px; margin: 14px 0 6px; border-radius: 8px;
+  background: var(--panel-alt); border: 1px solid var(--panel-border); cursor: pointer;
+}
+.trim-selection { position: absolute; top: 0; bottom: 0; background: rgba(79,140,255,0.22); border-left: 1px solid var(--accent); border-right: 1px solid var(--accent); }
+/* Clip divisions inside the selection, so the split is visible on the timeline itself */
+.trim-divider { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.35); }
+.trim-handle {
+  position: absolute; top: -3px; bottom: -3px; width: 12px; margin-left: -6px; border-radius: 6px;
+  background: var(--accent); cursor: ew-resize; display: flex; align-items: center; justify-content: center;
+}
+.trim-handle::after { content: ""; width: 2px; height: 16px; background: rgba(255,255,255,0.8); border-radius: 1px; }
+.trim-playhead { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: white; pointer-events: none; }
+.trim-times { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+/* Clip count stepper */
+.clip-count-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+.count-stepper { display: flex; align-items: center; gap: 8px; }
+.count-btn {
+  width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--panel-border);
+  background: var(--panel-alt); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer;
+}
+.count-btn:hover:not(:disabled) { border-color: var(--accent); }
+.count-btn:disabled { opacity: 0.35; cursor: default; }
+.count-input {
+  width: 64px; height: 34px; text-align: center; background: #10131a; color: var(--text);
+  border: 1px solid var(--panel-border); border-radius: 8px; font-family: inherit; font-size: 15px;
+  font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.count-input::-webkit-outer-spin-button, .count-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.count-each { font-size: 13px; color: var(--text-dim); }
+.count-each b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Clip cards - boundaries while planning, real files once created */
+.clip-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-top: 14px; }
+.clip-card { border: 1px solid var(--panel-border); background: var(--panel-alt); border-radius: 10px; padding: 12px; }
+.clip-card.made { border-color: rgba(62,207,126,0.45); }
+.clip-card .cc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.clip-card .cc-name { font-size: 12px; font-weight: 700; }
+.clip-card .cc-range { font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.clip-card .cc-dur { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.clip-card video { width: 100%; border-radius: 6px; margin-top: 8px; background: black; }
+.clip-card .prep-pill { margin-top: 8px; width: 100%; text-align: center; }
+
+.prep-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.prep-made-note { font-size: 12px; color: var(--ok); }
+.prep-stale-note { font-size: 12px; color: var(--clamped); }
 
 .wizard-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 26px; }
 .wizard-back { color: var(--text-dim); text-decoration: none; font-size: 13px; white-space: nowrap; }
