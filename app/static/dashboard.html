@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <title>audio</title>
-<link rel="stylesheet" href="/static/studio.css?v=9" />
+<link rel="stylesheet" href="/static/apple-theme.css?v=4" />
 </head>
 <body>
 
@@ -17,7 +17,7 @@
     <div class="section-title">Create</div>
     <a class="create-card" href="/studio" style="text-decoration:none;">
       <div>
-        <div class="icon">&#127916;</div>
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="15" height="14" rx="2"/><path d="M17 9.5 22 6v12l-5-3.5"/></svg></div>
         <h2>New Dubbing Run</h2>
         <p>Upload or pick a video, choose a language and tone, transcribe + translate, edit the text, then synthesize the dubbed audio.</p>
       </div>
@@ -29,7 +29,7 @@
   </div>
 </div>
 
-<script src="/static/sidebar.js"></script>
+<script src="/static/sidebar.js?v=3"></script>
 <script>
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
@@ -37,11 +37,11 @@ function esc(s) {
 function titleCase(s) { return String(s || "").replace(/\b\w/g, c => c.toUpperCase()); }
 
 const THUMB_COLORS = [
-  "linear-gradient(135deg,#2451ff,#12234f)",
-  "linear-gradient(135deg,#17a673,#0b3b2c)",
-  "linear-gradient(135deg,#a63e9f,#3b0b38)",
-  "linear-gradient(135deg,#e0a030,#5c3a0b)",
-  "linear-gradient(135deg,#e05a5a,#5c0b0b)",
+  "linear-gradient(135deg,#ff9f0a,#b35900)",
+  "linear-gradient(135deg,#30d158,#0a7a3c)",
+  "linear-gradient(135deg,#ff375f,#a8123a)",
+  "linear-gradient(135deg,#ff9f0a,#a35800)",
+  "linear-gradient(135deg,#5e5ce6,#2e2b8f)",
 ];
 
 function thumbGradient(jobId) {

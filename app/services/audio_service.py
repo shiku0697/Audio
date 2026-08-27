@@ -380,8 +380,8 @@ def _escape_subtitles_path(srt_path: Path) -> str:
 # Simple, readable burned-in caption style: white text, thin black outline,
 # no background box, sitting a bit above the bottom edge.
 CAPTION_FORCE_STYLE = (
-    "FontName=Arial,FontSize=20,PrimaryColour=&H00FFFFFF,"
-    "OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=40"
+    "FontName=Arial,FontSize=13,PrimaryColour=&H00FFFFFF,"
+    "OutlineColour=&H00000000,BorderStyle=1,Outline=1,Shadow=0,MarginV=32"
 )
 
 

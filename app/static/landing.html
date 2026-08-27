@@ -4,133 +4,51 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>audio</title>
-<style>
-  .top-brand-link {
-    position: fixed; top: 20px; left: 24px; font-size: 15px; font-weight: 700;
-    color: var(--text); text-decoration: none; letter-spacing: -0.01em;
-  }
-  :root {
-    --bg: #f3f4f6;
-    --card: #ffffff;
-    --border: #dcdfe4;
-    --text: #1a1c21;
-    --text-dim: #5f6368;
-    --text-faint: #80868b;
-    --accent: #3b6df0;
-    --accent-hover: #2f56c9;
-    --error-bg: #fdeceb;
-    --error-border: #f3c2bd;
-    --error-text: #c5221f;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-    background: var(--bg); color: var(--text);
-    display: flex; align-items: center; justify-content: center; padding: 24px;
-  }
-
-  .auth-card {
-    width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--border);
-    border-radius: 12px; padding: 40px 40px 32px; box-shadow: 0 1px 3px rgba(0,0,0,0.06);
-  }
-
-  .logo-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 28px; }
-  .logo-mark {
-    width: 32px; height: 32px; border-radius: 8px; background: var(--accent);
-    display: flex; align-items: center; justify-content: center; color: white; font-size: 16px; font-weight: 700;
-  }
-  .logo-text { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
-
-  .auth-card h1 { font-size: 20px; font-weight: 600; text-align: center; margin: 0 0 6px; }
-  .auth-card .sub { color: var(--text-dim); font-size: 13px; text-align: center; margin-bottom: 26px; }
-
-  .field { margin-bottom: 16px; }
-  .field label { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
-  .field input {
-    width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
-    background: white; color: var(--text); font-size: 14px; outline: none;
-  }
-  .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59,109,240,0.15); }
-
-  .options-row { display: flex; align-items: center; justify-content: space-between; margin: -6px 0 20px; }
-  .remember-row { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-dim); }
-  .remember-row input { accent-color: var(--accent); width: 14px; height: 14px; }
-
-  .submit-btn {
-    width: 100%; padding: 11px; border: none; border-radius: 8px; background: var(--accent);
-    color: white; font-size: 14px; font-weight: 600; cursor: pointer;
-  }
-  .submit-btn:hover { background: var(--accent-hover); }
-  .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
-
-  .divider { display: flex; align-items: center; gap: 12px; margin: 22px 0; color: var(--text-faint); font-size: 12px; }
-  .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-
-  .switch-btn {
-    width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: white;
-    color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
-  }
-  .switch-btn:hover { background: #f8f9fa; }
-
-  .error-box {
-    display: none; background: var(--error-bg); border: 1px solid var(--error-border);
-    color: var(--error-text); font-size: 13px; padding: 10px 12px; border-radius: 8px; margin-bottom: 16px;
-  }
-
-  .footnote { text-align: center; font-size: 12px; color: var(--text-faint); margin-top: 22px; }
-
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #131418; --card: #1c1e24; --border: #2c2f38; --text: #f1f2f4;
-      --text-dim: #b6bac3; --text-faint: #8a8f9a; --accent: #6d94ff; --accent-hover: #8aa8ff;
-      --error-bg: rgba(197,34,31,0.12); --error-border: rgba(197,34,31,0.4); --error-text: #ff8a80;
-    }
-    .field input { background: #14161b; }
-    .switch-btn { background: #14161b; }
-    .switch-btn:hover { background: #1c1e24; }
-  }
-</style>
+<link rel="stylesheet" href="/static/apple-theme.css?v=4" />
 </head>
 <body>
 
+<div class="backdrop" aria-hidden="true"><div class="blob a"></div><div class="blob b"></div><div class="blob c"></div></div>
 <a class="top-brand-link" href="/review">audio</a>
 
-<div class="auth-card">
-  <div class="logo-row">
-    <div class="logo-mark">a</div>
-    <div class="logo-text">audio</div>
+<div class="auth-shell">
+  <div class="auth-card">
+    <div class="logo-row">
+      <div class="logo-mark">a</div>
+      <div class="logo-text">audio</div>
+    </div>
+
+    <h1 id="card-title">Sign in</h1>
+    <div class="sub" id="card-sub">Use your account to continue</div>
+
+    <div class="error-box" id="error-box"></div>
+
+    <form id="auth-form">
+      <div class="field">
+        <label for="email">Email</label>
+        <input type="email" id="email" autocomplete="email" required />
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" autocomplete="current-password" required minlength="8" />
+      </div>
+
+      <div class="options-row" id="remember-row">
+        <label class="remember-row">
+          <input type="checkbox" id="remember" checked />
+          Stay signed in
+        </label>
+      </div>
+
+      <button type="submit" class="submit-btn" id="submit-btn">Sign in</button>
+    </form>
+
+    <div class="divider">or</div>
+
+    <button type="button" class="switch-btn" id="switch-btn">Create an account</button>
+
+    <div class="footnote" id="footnote">This app runs locally - your account only exists on this machine.</div>
   </div>
-
-  <h1 id="card-title">Sign in</h1>
-  <div class="sub" id="card-sub">Use your account to continue</div>
-
-  <div class="error-box" id="error-box"></div>
-
-  <form id="auth-form">
-    <div class="field">
-      <label for="email">Email</label>
-      <input type="email" id="email" autocomplete="email" required />
-    </div>
-    <div class="field">
-      <label for="password">Password</label>
-      <input type="password" id="password" autocomplete="current-password" required minlength="8" />
-    </div>
-
-    <div class="options-row" id="remember-row">
-      <label class="remember-row">
-        <input type="checkbox" id="remember" checked />
-        Stay signed in
-      </label>
-    </div>
-
-    <button type="submit" class="submit-btn" id="submit-btn">Sign in</button>
-  </form>
-
-  <div class="divider">or</div>
-
-  <button type="button" class="switch-btn" id="switch-btn">Create an account</button>
-
-  <div class="footnote" id="footnote">This app runs locally - your account only exists on this machine.</div>
 </div>
 
 <script>

@@ -18,7 +18,8 @@ setup_cuda_dlls()
 import json
 import mimetypes
 import re
-from datetime import datetime, timezone
+import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from uuid import uuid4
@@ -88,6 +89,14 @@ ALLOWED_MEDIA_EXTENSIONS = ALLOWED_VIDEO_EXTENSIONS | ALLOWED_AUDIO_EXTENSIONS
 INPUT_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 CLIPS_DIR.mkdir(parents=True, exist_ok=True)
+
+# Deleting a job moves it here instead of removing it outright - Trash,
+# not rm. Purged automatically after TRASH_RETENTION_DAYS (see
+# _purge_expired_trash), same "Recently Deleted" pattern as Photos/Mail/
+# Notes, so a wrong click never means permanent data loss.
+TRASH_DIR = PROJECT_ROOT / "data" / "trash"
+TRASH_DIR.mkdir(parents=True, exist_ok=True)
+TRASH_RETENTION_DAYS = 30
 
 # Serves shared CSS/JS (studio.css, sidebar.js) for the Studio/Dashboard
 # pages. Those pages are still returned as HTMLResponse via their own
@@ -1129,11 +1138,131 @@ def list_jobs():
     return jobs
 
 
+def _trash_meta_path(trashed_dir: Path) -> Path:
+    return trashed_dir / "_trash_meta.json"
+
+
+def _purge_expired_trash() -> None:
+    """Permanently removes anything that's been in the trash longer than
+    TRASH_RETENTION_DAYS. Called opportunistically from the trash-related
+    endpoints rather than on a scheduler - this app has no background
+    worker process to run one in."""
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=TRASH_RETENTION_DAYS)
+
+    for trashed_dir in TRASH_DIR.iterdir():
+        if not trashed_dir.is_dir():
+            continue
+
+        meta_path = _trash_meta_path(trashed_dir)
+
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            deleted_at = datetime.fromisoformat(meta["deleted_at"])
+        except (OSError, json.JSONDecodeError, KeyError, ValueError):
+            continue  # malformed entry - leave it rather than guess
+
+        if deleted_at < cutoff:
+            shutil.rmtree(trashed_dir, ignore_errors=True)
+
+
+@app.delete("/jobs/{job_id}")
+def delete_job(job_id: str):
+    """Moves a job's output directory to Trash instead of deleting it -
+    recoverable via POST /jobs/{job_id}/restore until it's purged after
+    TRASH_RETENTION_DAYS. The original upload under data/inputs/ is left
+    alone - other jobs may still reference it."""
+
+    job_dir = _job_dir(job_id)
+    trashed_dir = TRASH_DIR / job_id
+
+    if trashed_dir.exists():
+        raise HTTPException(status_code=409, detail="A trashed job with this id already exists")
+
+    shutil.move(str(job_dir), str(trashed_dir))
+    _trash_meta_path(trashed_dir).write_text(
+        json.dumps({"deleted_at": datetime.now(timezone.utc).isoformat()}), encoding="utf-8",
+    )
+
+    return {"status": "trashed", "job_id": job_id, "retention_days": TRASH_RETENTION_DAYS}
+
+
+@app.get("/jobs/trash")
+def list_trash():
+    _purge_expired_trash()
+
+    jobs = []
+
+    for trashed_dir in sorted(TRASH_DIR.iterdir(), reverse=True):
+        state_path = trashed_dir / "state.json"
+
+        if not trashed_dir.is_dir() or not state_path.exists():
+            continue
+
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            meta = json.loads(_trash_meta_path(trashed_dir).read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError, KeyError):
+            continue
+
+        deleted_at = datetime.fromisoformat(meta["deleted_at"])
+        days_left = TRASH_RETENTION_DAYS - (datetime.now(timezone.utc) - deleted_at).days
+        video_path = state.get("video_path") or ""
+
+        jobs.append({
+            "job_id": trashed_dir.name,
+            "video_filename": Path(video_path).name if video_path else None,
+            "target_language_code": state.get("target_language_code"),
+            "target_language_name": state.get("target_language_name"),
+            "deleted_at": meta["deleted_at"],
+            "days_left": max(0, days_left),
+        })
+
+    return jobs
+
+
+@app.post("/jobs/{job_id}/restore")
+def restore_job(job_id: str):
+    trashed_dir = TRASH_DIR / job_id
+
+    if not trashed_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"No trashed job found: {job_id}")
+
+    restored_dir = OUTPUT_DIR / job_id
+
+    if restored_dir.exists():
+        raise HTTPException(status_code=409, detail="A job with this id already exists outside the trash")
+
+    _trash_meta_path(trashed_dir).unlink(missing_ok=True)
+    shutil.move(str(trashed_dir), str(restored_dir))
+
+    return {"status": "restored", "job_id": job_id}
+
+
+@app.delete("/jobs/trash/{job_id}")
+def delete_trash_permanently(job_id: str):
+    trashed_dir = TRASH_DIR / job_id
+
+    if not trashed_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"No trashed job found: {job_id}")
+
+    shutil.rmtree(trashed_dir)
+
+    return {"status": "deleted", "job_id": job_id}
+
+
 @app.get("/review", response_class=HTMLResponse)
 def review_index():
     """Home dashboard: sidebar + Create card + Recent Projects grid,
     populated client-side from /jobs."""
     return HTMLResponse((STATIC_DIR / "dashboard.html").read_text(encoding="utf-8"))
+
+
+@app.get("/trash", response_class=HTMLResponse)
+def trash_page():
+    """Recently Deleted: trashed jobs, restorable until they're purged
+    after TRASH_RETENTION_DAYS. Populated client-side from /jobs/trash."""
+    return HTMLResponse((STATIC_DIR / "trash.html").read_text(encoding="utf-8"))
 
 
 @app.get("/studio", response_class=HTMLResponse)

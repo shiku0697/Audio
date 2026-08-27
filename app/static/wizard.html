@@ -2,951 +2,614 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>audio</title>
-<link rel="stylesheet" href="/static/studio.css?v=9" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>New dub</title>
+<link rel="stylesheet" href="/static/apple-theme.css?v=4" />
+<style>
+  body{ min-height:100vh; display:flex; align-items:center; justify-content:center; padding:48px 20px; position:relative; overflow-x:hidden; }
+</style>
 </head>
 <body>
 
-<a class="brand-link top-brand-link" href="/review">audio</a>
+<div class="backdrop" aria-hidden="true"><div class="blob a"></div><div class="blob b"></div><div class="blob c"></div></div>
+<a class="top-brand-link" href="/review">audio</a>
 
-<div class="wizard-shell">
-  <div class="wizard-card" id="card"></div>
+<div class="sheet">
+  <div class="grabber"><span></span></div>
+
+  <div class="stage-viewport">
+    <div class="stage-track" id="stage-track">
+
+      <!-- ============ STAGE 1: FORM ============ -->
+      <div class="stage">
+        <div class="eyebrow">New Dub</div>
+        <h1>Dub a video</h1>
+        <p class="sub" id="hero-sub">Upload a clip to get started.</p>
+
+        <label class="drop" id="drop" tabindex="0">
+          <input type="file" id="file-input" accept="video/*,audio/*" />
+          <div class="icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M12 4l-4 4M12 4l4 4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          </div>
+          <div class="txt"><b>Choose a file</b> or drag a video here</div>
+          <div class="hint">MP4, MOV, MKV, WEBM, or audio</div>
+        </label>
+
+        <div class="upload-error" id="upload-error"></div>
+
+        <div class="file-bar" id="file-bar">
+          <div class="thumb" id="thumb-wrap"><video id="thumb-video" muted playsinline></video></div>
+          <div class="info">
+            <div class="name" id="file-name"></div>
+            <div class="meta" id="file-meta">Uploading…</div>
+          </div>
+          <button type="button" class="change-btn" id="change-btn">Change</button>
+        </div>
+
+        <div class="trim-panel" id="trim-panel">
+          <div class="trim-head">
+            <span class="trim-title">Trim</span>
+            <button type="button" class="trim-reset" id="trim-reset" disabled>Reset</button>
+          </div>
+          <div class="trim-track" id="trim-track">
+            <div class="trim-selection" id="trim-selection"></div>
+            <div class="trim-handle" id="trim-handle-start" data-handle="start"></div>
+            <div class="trim-handle" id="trim-handle-end" data-handle="end"></div>
+          </div>
+          <div class="trim-times">
+            <span id="trim-start-label">0:00</span>
+            <span class="trim-selected" id="trim-duration-label">0:00 selected</span>
+            <span id="trim-end-label">0:00</span>
+          </div>
+        </div>
+
+        <div class="options" id="options">
+
+          <div class="section-label">Dub Settings</div>
+          <div class="row-group">
+            <div class="opt-row" style="position:relative; cursor:pointer;">
+              <div class="opt-icon accent">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 4 6 4 9s-1.5 6.4-4 9c-2.5-2.6-4-6-4-9s1.5-6.4 4-9z"/></svg>
+              </div>
+              <div class="opt-main"><div class="opt-title">Language</div></div>
+              <div class="opt-control">
+                <div class="picker-row-wrap" style="pointer-events:none;">
+                  <span class="picker-value" id="lang-display">Choose</span>
+                  <svg class="chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+                </div>
+              </div>
+              <select id="lang-select" style="position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer;">
+                <option value="">Choose</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-group">
+            <div class="opt-row">
+              <div class="opt-icon indigo">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 15h3M6 12h6M13 15h5"/></svg>
+              </div>
+              <div class="opt-main">
+                <div class="opt-title">Captions</div>
+                <div class="opt-sub" id="caption-help">Burned in, target language</div>
+              </div>
+              <div class="opt-control">
+                <label class="switch"><input type="checkbox" id="chk-captions"><span class="switch-track"><span class="switch-knob"></span></span></label>
+              </div>
+            </div>
+            <div class="opt-row">
+              <div class="opt-icon pink">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg>
+              </div>
+              <div class="opt-main">
+                <div class="opt-title">Clone voice</div>
+                <div class="opt-sub" id="clone-help">Use the speaker's own voice</div>
+              </div>
+              <div class="opt-control">
+                <label class="switch"><input type="checkbox" id="chk-clone"><span class="switch-track"><span class="switch-knob"></span></span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="rule-note hidden" id="rule-note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+            <span id="rule-note-text">Turn on Captions or Clone voice (or both) to continue.</span>
+          </div>
+
+          <div class="row-group">
+            <div class="opt-row">
+              <div class="opt-icon orange">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              </div>
+              <div class="opt-main">
+                <div class="opt-title">Background music</div>
+                <div class="opt-sub">Keep original music &amp; ambience</div>
+              </div>
+              <div class="opt-control">
+                <label class="switch"><input type="checkbox" id="chk-music" checked><span class="switch-track"><span class="switch-knob"></span></span></label>
+              </div>
+            </div>
+          </div>
+
+          <button type="button" class="adv-toggle" id="adv-toggle" aria-expanded="false">
+            Advanced
+            <svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+          <div class="adv-body" id="adv-body">
+            <div class="slider-field">
+              <div class="sf-label-row"><span>Voice character</span></div>
+              <div class="seg-control" id="modulation-group">
+                <div class="seg-highlight" id="seg-highlight"></div>
+                <button type="button" class="seg-btn" data-val="flat">Flat</button>
+                <button type="button" class="seg-btn selected" data-val="natural">Natural</button>
+                <button type="button" class="seg-btn" data-val="expressive">Expressive</button>
+              </div>
+            </div>
+            <div class="slider-field">
+              <div class="sf-label-row"><span>Pitch</span><span class="sf-value" id="pitch-val">0 st</span></div>
+              <input type="range" class="ios-slider" id="pitch-range" min="-6" max="6" step="0.5" value="0" style="--fill:50%" />
+            </div>
+            <div class="slider-field" style="margin-bottom:6px;">
+              <div class="sf-label-row"><span>Speed</span><span class="sf-value" id="speed-val">1.00×</span></div>
+              <input type="range" class="ios-slider" id="speed-range" min="0.5" max="2" step="0.05" value="1" style="--fill:33%" />
+            </div>
+            <div class="adv-disabled-note" id="adv-disabled-note">
+              Voice character, pitch and speed don't apply when cloning a voice.
+            </div>
+          </div>
+
+          <button type="button" class="gen-btn" id="gen-btn" disabled>
+            <span id="gen-btn-text">Choose a language</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ============ STAGE 2: PROGRESS ============ -->
+      <div class="stage">
+        <div class="progress-wrap">
+          <div class="eyebrow" id="progress-eyebrow">In Progress</div>
+          <div class="ios-spinner" id="ios-spinner"></div>
+          <h1 id="progress-title">Uploading&hellip;</h1>
+          <p class="sub" id="progress-sub">This runs locally — larger videos take longer.</p>
+          <div class="bar-track"><div class="bar-fill" id="bar-fill"></div></div>
+          <div class="row-group">
+            <ul class="steps" id="steps">
+              <li class="active" data-step="upload"><span class="num"><span class="dot"></span></span> Uploading video</li>
+              <li data-step="trim"><span class="num">2</span> Trimming video</li>
+              <li data-step="draft"><span class="num">3</span> Transcribing &amp; translating</li>
+              <li data-step="captions"><span class="num">4</span> Preparing captions</li>
+              <li data-step="synth"><span class="num">5</span> Synthesizing voice</li>
+            </ul>
+          </div>
+          <div id="error-slot"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
 </div>
 
 <script>
-function esc(s) {
-  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-}
-function fmtSize(bytes) {
-  if (!bytes) return "";
-  const mb = bytes / (1024 * 1024);
-  return mb >= 1 ? `${mb.toFixed(2)} MB` : `${(bytes / 1024).toFixed(0)} KB`;
-}
-
-// mm:ss.hh (or h:mm:ss.hh past an hour) - clip boundaries are shown to
-// hundredths because a trim rarely lands on a whole second.
-function fmtClock(seconds, decimals = 2) {
-  if (!isFinite(seconds) || seconds < 0) seconds = 0;
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
-  const secStr = secs.toFixed(decimals).padStart(decimals ? decimals + 3 : 2, "0");
-  return hours
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${secStr}`
-    : `${String(minutes).padStart(2, "0")}:${secStr}`;
-}
-function fmtShort(seconds) { return fmtClock(seconds, 0); }
-
-// This page only collects trim + resolution - language, voice, captions and
-// everything else move to the review page once the video has been
-// transcribed (see /review/{job_id}). Four resolution choices, matching the
-// centered-crop presets the pipeline already knows how to cut.
-const ASPECT_PRESETS = {
-  free: null,
-  "16:9": 16 / 9,
-  "9:16": 9 / 16,
-  "1:1": 1,
-};
-
-const MIN_CROP_PIXELS = 16;
-
-const card = document.getElementById("card");
-
-const AUDIO_EXTENSIONS = [".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"];
-const VIDEO_EXTENSIONS = [".mp4", ".mov", ".mkv", ".avi", ".webm"];
-const ACCEPT_ATTR = [...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS, "video/*", "audio/*"].join(",");
-
-function isAudioName(name) {
-  const lower = String(name || "").toLowerCase();
-  return AUDIO_EXTENSIONS.some(ext => lower.endsWith(ext));
-}
-
-let options = null;
-let state = {
-  mode: "existing",              // "existing" | "uploaded"
-  video_filename: null,
-  uploaded_video_path: null,
-  uploaded_display_name: null,
-  uploaded_size_bytes: null,
-  is_audio: false,
-
-  // --- preparation (trim + resolution) ---
-  media_info: null,              // from /upload or /media-info
-  prep_id: null,
-  crop: null,                    // {x,y,width,height} in SOURCE pixels, null = free/no crop
-  aspect: "free",
-  trimStart: 0,
-  trimEnd: null,                 // null = end of file
-  clips: null,                   // the one-clip set returned by /prepare/create-clips
-  clipsSignature: null,          // the settings those clips were cut with
-};
-
-async function loadOptions() {
-  const r = await fetch("/options");
-  options = await r.json();
-}
-
-function currentVideoLabel() {
-  if (state.mode === "uploaded") return { name: state.uploaded_display_name, size: state.uploaded_size_bytes };
-  const v = options.videos.find(v => v.filename === state.video_filename);
-  return { name: v?.filename, size: v?.size_bytes };
-}
-
-function videoSrc() {
-  if (state.mode === "uploaded" && state.uploaded_video_path) {
-    return `/source-video?uploaded_video_path=${encodeURIComponent(state.uploaded_video_path)}`;
+(function(){
+  var spinner = document.getElementById('ios-spinner');
+  for (var i=0;i<12;i++){
+    var tick = document.createElement('i');
+    tick.style.transform = 'rotate(' + (i*30) + 'deg)';
+    tick.style.animationDelay = (-(12-i)*(1.1/12)) + 's';
+    spinner.appendChild(tick);
   }
-  if (state.video_filename) {
-    return `/source-video?video_filename=${encodeURIComponent(state.video_filename)}`;
-  }
-  return null;
-}
 
-// Identifies the source for every prepare/draft call.
-function sourceRef() {
-  return {
-    video_filename: state.mode === "existing" ? state.video_filename : null,
-    uploaded_video_path: state.mode === "uploaded" ? state.uploaded_video_path : null,
+  var track = document.getElementById('stage-track');
+  function goStage(i){ track.style.transform = 'translateX(-' + (i*50) + '%)'; }
+
+  var fileInput = document.getElementById('file-input');
+  var drop = document.getElementById('drop');
+  var uploadError = document.getElementById('upload-error');
+  var fileBar = document.getElementById('file-bar');
+  var thumbWrap = document.getElementById('thumb-wrap');
+  var fileName = document.getElementById('file-name');
+  var fileMeta = document.getElementById('file-meta');
+  var optionsEl = document.getElementById('options');
+  var heroSub = document.getElementById('hero-sub');
+  var genBtn = document.getElementById('gen-btn');
+  var genBtnText = document.getElementById('gen-btn-text');
+  var langSelect = document.getElementById('lang-select');
+  var langDisplay = document.getElementById('lang-display');
+  var ruleNote = document.getElementById('rule-note');
+  var ruleNoteText = document.getElementById('rule-note-text');
+  var advToggle = document.getElementById('adv-toggle');
+  var advBody = document.getElementById('adv-body');
+  var advDisabledNote = document.getElementById('adv-disabled-note');
+  var captionHelp = document.getElementById('caption-help');
+  var cloneHelp = document.getElementById('clone-help');
+  var chkCaptions = document.getElementById('chk-captions');
+  var chkClone = document.getElementById('chk-clone');
+  var chkMusic = document.getElementById('chk-music');
+  var errorSlot = document.getElementById('error-slot');
+  var trimPanel = document.getElementById('trim-panel');
+  var trimTrack = document.getElementById('trim-track');
+  var trimSelection = document.getElementById('trim-selection');
+  var trimHandleStart = document.getElementById('trim-handle-start');
+  var trimHandleEnd = document.getElementById('trim-handle-end');
+  var trimStartLabel = document.getElementById('trim-start-label');
+  var trimEndLabel = document.getElementById('trim-end-label');
+  var trimDurationLabel = document.getElementById('trim-duration-label');
+  var trimReset = document.getElementById('trim-reset');
+
+  var AUDIO_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+
+  var opts = null;                 // /options response
+  var state = {
+    objectUrl:null, uploadPromise:null, uploadResult:null,
+    modulation:'natural', pitch:0, speed:1.0,
+    duration:0, trimStart:0, trimEnd:0
   };
-}
 
-// ============================================================
-// PREPARATION MATHS
-// ============================================================
-
-function sourceDuration() { return state.media_info?.duration || 0; }
-function trimStart() { return state.trimStart || 0; }
-function trimEnd() { return state.trimEnd === null ? sourceDuration() : state.trimEnd; }
-function selectedDuration() { return Math.max(0, trimEnd() - trimStart()); }
-
-function hasVideo() { return !!state.media_info?.has_video; }
-function hasAudio() { return !!state.media_info?.has_audio; }
-
-// Whole file, no crop - nothing to cut, so the original goes straight to
-// the pipeline instead of being re-encoded for no reason.
-function usesWholeFile() {
-  return !state.crop
-    && trimStart() <= 0.0001
-    && Math.abs(trimEnd() - sourceDuration()) < 0.0001;
-}
-
-function prepSignature() {
-  return JSON.stringify({
-    source: state.uploaded_video_path || state.video_filename,
-    crop: state.crop,
-    start: +trimStart().toFixed(6),
-    end: +trimEnd().toFixed(6),
-  });
-}
-
-function clipsAreCurrent() {
-  return !!state.clips && state.clipsSignature === prepSignature();
-}
-
-function resetPrep() {
-  state.crop = null;
-  state.aspect = "free";
-  state.trimStart = 0;
-  state.trimEnd = null;
-  state.clips = null;
-  state.clipsSignature = null;
-}
-
-async function loadMediaInfo() {
-  // Uploads come back from /upload already analyzed; a file picked from the
-  // library needs one call.
-  const params = new URLSearchParams();
-  const ref = sourceRef();
-  if (ref.uploaded_video_path) params.set("uploaded_video_path", ref.uploaded_video_path);
-  else if (ref.video_filename) params.set("video_filename", ref.video_filename);
-  else return;
-
-  try {
-    const r = await fetch(`/media-info?${params}`);
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${r.status}`);
+  // ---- load /options: languages + clone support + defaults ------------
+  fetch('/options').then(function(r){ return r.json(); }).then(function(data){
+    opts = data;
+    langSelect.innerHTML = '<option value="">Choose</option>' + data.languages.map(function(l){
+      return '<option value="' + l.code + '">' + l.name + '</option>';
+    }).join('');
+    if (data.default_modulation_preset) {
+      setModulation(data.default_modulation_preset);
     }
-    const data = await r.json();
-    state.media_info = data.media_info;
-    state.prep_id = data.prep_id;
-  } catch (e) {
-    state.media_info = null;
-    showError(e.message);
-  }
-}
-
-const MEDIA_STACK = `
-  <div class="media-stack" aria-hidden="true">
-    <div class="media-chip left">Mov<span class="chip-bar"></span></div>
-    <div class="media-chip right">Wav<span class="chip-bar"></span></div>
-    <div class="media-chip center">MP3<span class="chip-bar"></span></div>
-  </div>`;
-
-// A static "waveform" for a picked audio file - the real sample isn't
-// decoded here, the bars only need to read as audio.
-const WAVE_BARS = Array.from({ length: 32 }, (_, i) => {
-  const height = 14 + Math.round(44 * Math.abs(Math.sin(i * 0.7)));
-  return `<i style="height:${height}px; animation-delay:${(i % 8) * 0.12}s"></i>`;
-}).join("");
-
-// ============================================================
-// MARKUP
-// ============================================================
-
-function prepSections(src) {
-  if (!state.media_info) return "";
-
-  const info = state.media_info;
-  const video = info.video || {};
-
-  const specs = [
-    `${fmtShort(info.duration)} long`,
-    hasVideo() ? `${video.width}x${video.height}` : "audio only",
-    hasVideo() && video.fps ? `${video.fps.toFixed(2)} fps` : null,
-    hasVideo() ? (video.codec || "").toUpperCase() : null,
-    info.audio ? `${(info.audio.codec || "").toUpperCase()} ${(info.audio.sample_rate || 0) / 1000}kHz ${info.audio.channels === 1 ? "mono" : info.audio.channels === 2 ? "stereo" : (info.audio.channels || "?") + "ch"}` : "no audio track",
-    (info.container || "").toUpperCase(),
-    video.variable_frame_rate ? "variable frame rate" : null,
-  ].filter(Boolean).join(" &middot; ");
-
-  const noAudioWarning = hasAudio() ? "" : `
-    <div class="prep-warning">
-      <span>&#9888;</span>
-      <div>
-        <b>This video does not contain an audio track.</b><br />
-        Audio cloning and dubbing need audio to work from, so this file can't be
-        translated.
-      </div>
-    </div>`;
-
-  const resolutionSection = hasVideo() ? `
-    <div class="wizard-section wizard-reveal">
-      <div class="label">Resolution</div>
-      <div class="sub-label">Pick the shape your dubbed video will keep. This is set once, here - drag inside the frame to move the crop, drag a corner to resize.</div>
-
-      <div class="prep-stage" id="prep-stage">
-        <video id="prep-video" src="${src}#t=0.1" preload="metadata" playsinline></video>
-        <div class="crop-layer" id="crop-layer" style="display:none;">
-          <div class="crop-rect" id="crop-rect">
-            <div class="crop-size-badge" id="crop-size-badge"></div>
-            ${["nw","n","ne","e","se","s","sw","w"].map(d => `<div class="crop-handle ${d}" data-handle="${d}"></div>`).join("")}
-          </div>
-        </div>
-      </div>
-
-      <div class="prep-player-row">
-        <button class="prep-play-btn" id="prep-play" type="button">&#9654;</button>
-        <span id="prep-time">00:00</span>
-        <span style="color:var(--text-faint)">/</span>
-        <span>${fmtShort(info.duration)}</span>
-      </div>
-
-      <div class="prep-pills">
-        ${Object.keys(ASPECT_PRESETS).map(name => `
-          <button class="prep-pill ${state.aspect === name && (name === "free" ? !state.crop : state.crop) ? "selected" : ""}" data-aspect="${name}" type="button">${name === "free" ? "Free form" : name}</button>`).join("")}
-      </div>
-      <div class="prep-note" id="crop-note"></div>
-    </div>` : "";
-
-  return `
-    <div class="wizard-section wizard-reveal">
-      <div class="label">Your file</div>
-      <div class="sub-label">${specs}</div>
-      ${noAudioWarning}
-    </div>
-
-    ${resolutionSection}
-
-    <div class="wizard-section wizard-reveal">
-      <div class="label">Trim</div>
-      <div class="sub-label">Pick the part you want. Everything after this works on the selected region, not the whole file.</div>
-
-      <div class="trim-track" id="trim-track">
-        <div class="trim-selection" id="trim-selection"></div>
-        <div class="trim-playhead" id="trim-playhead" style="left:0"></div>
-        <div class="trim-handle" id="trim-handle-start"></div>
-        <div class="trim-handle" id="trim-handle-end"></div>
-      </div>
-      <div class="trim-times">
-        <span id="trim-start-label">00:00</span>
-        <span id="trim-end-label">${fmtShort(info.duration)}</span>
-      </div>
-
-      <div class="prep-pills">
-        <button class="prep-pill ghost" id="trim-set-start" type="button">Start here</button>
-        <button class="prep-pill ghost" id="trim-set-end" type="button">End here</button>
-        <button class="prep-pill ghost" id="trim-reset" type="button">Reset trim</button>
-      </div>
-    </div>`;
-}
-
-function renderForm() {
-  const src = videoSrc();
-  const label = currentVideoLabel();
-  const audio = src && state.is_audio;
-
-  card.className = "wizard-card" + (src && state.media_info ? " wide" : "");
-
-  const pickedMeta = `
-        <div>
-          <div class="fname">${esc(label.name || "")}</div>
-          <div class="fmeta">${esc(fmtSize(label.size))}</div>
-        </div>`;
-
-  let dropInner;
-
-  if (audio) {
-    dropInner = `
-      <div class="audio-picked">
-        <div class="audio-wave">${WAVE_BARS}</div>
-        <div style="max-width:100%; text-align:center;">
-          <div class="fname">${esc(label.name || "")}</div>
-          <div class="fmeta">Audio &middot; ${esc(fmtSize(label.size))}</div>
-        </div>
-        <audio src="${src}" controls></audio>
-        <div class="change-btn" id="change-btn">choose a different file</div>
-      </div>`;
-  } else if (src && !state.media_info) {
-    dropInner = `
-      <video src="${src}#t=0.1" muted preload="metadata"></video>
-      <div class="media-overlay">
-        ${pickedMeta}
-        <div class="change-btn" id="change-btn">change</div>
-      </div>`;
-  } else if (src) {
-    // The full preview/crop stage below takes over the job of showing the
-    // video, so the drop zone shrinks back to a plain file row.
-    dropInner = `
-      <div class="audio-picked" style="min-height:0; padding:18px 22px; gap:10px;">
-        <div style="max-width:100%; text-align:center;">
-          <div class="fname">${esc(label.name || "")}</div>
-          <div class="fmeta">${esc(fmtSize(label.size))}</div>
-        </div>
-        <div class="change-btn" id="change-btn">choose a different file</div>
-      </div>`;
-  } else {
-    dropInner = `
-      ${MEDIA_STACK}
-      <div class="drop-text">Drop, paste, or <b>browse</b></div>
-      <div class="drop-hint">Audio or video with speech</div>`;
-  }
-
-  const existingOpts = options.videos.map(v =>
-    `<option value="${esc(v.filename)}" ${state.mode === "existing" && v.filename === state.video_filename ? "selected" : ""}>${esc(v.filename)} (${esc(fmtSize(v.size_bytes))})</option>`
-  ).join("");
-
-  const expandedSections = src ? prepSections(src) : "";
-
-  const libraryRow = existingOpts ? `
-    <div class="library-row">
-      <span class="library-label">or from your library</span>
-      <select id="existing-select">
-        <option value="">Pick an existing file...</option>
-        ${existingOpts}
-      </select>
-    </div>` : "";
-
-  card.innerHTML = `
-    <div class="wizard-title">Upload your media</div>
-    <div class="wizard-sub">Drop in your audio or video, then trim it and pick a resolution. Language, voice and captions come next, once it's transcribed.</div>
-
-    <div class="wizard-drop ${src ? "has-media" : ""}" id="drop-zone">${dropInner}</div>
-    <input type="file" id="file-input" accept="${ACCEPT_ATTR}" />
-
-    ${libraryRow}
-    ${expandedSections}
-
-    <div class="wizard-footer">
-      <a class="wizard-back" href="/review">&larr; Projects</a>
-      <button class="wizard-generate-btn" id="generate-btn" ${src ? "" : "disabled"}>Continue &#9656;</button>
-    </div>
-    <div class="wizard-error" id="error" style="display:none;"></div>
-  `;
-
-  wire();
-  if (state.media_info) wirePrep();
-}
-
-// ============================================================
-// WIRING - source picking (unchanged behavior)
-// ============================================================
-
-function wire() {
-  const dropZone = document.getElementById("drop-zone");
-  const fileInput = document.getElementById("file-input");
-  const changeBtn = document.getElementById("change-btn");
-
-  fileInput.addEventListener("change", () => { if (fileInput.files[0]) uploadMedia(fileInput.files[0]); });
-
-  // Only the empty drop zone opens the picker on click - once a file is
-  // picked the zone holds a player (and its own "change" button), so a
-  // stray click there shouldn't reopen the file dialog.
-  if (!changeBtn) dropZone.addEventListener("click", () => fileInput.click());
-  if (changeBtn) changeBtn.addEventListener("click", () => fileInput.click());
-
-  dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("is-dragging"); });
-  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("is-dragging"));
-  dropZone.addEventListener("drop", (e) => {
-    e.preventDefault();
-    dropZone.classList.remove("is-dragging");
-    const file = e.dataTransfer.files[0];
-    if (file) uploadMedia(file);
+  }).catch(function(){
+    langSelect.innerHTML = '<option value="">Couldn\'t load languages</option>';
   });
 
-  const existingSelect = document.getElementById("existing-select");
-  if (existingSelect) existingSelect.addEventListener("change", async (e) => {
-    if (!e.target.value) return;
-    const picked = options.videos.find(v => v.filename === e.target.value);
-    state.mode = "existing";
-    state.video_filename = e.target.value;
-    state.is_audio = picked ? !!picked.is_audio : isAudioName(e.target.value);
-    resetPrep();
-    await loadMediaInfo();
-    renderForm();
-  });
-
-  const generateBtn = document.getElementById("generate-btn");
-  if (generateBtn) generateBtn.addEventListener("click", runPipeline);
-}
-
-// ============================================================
-// WIRING - preparation
-//
-// Everything below updates the DOM in place rather than re-rendering the
-// card: a re-render would reload the <video> and interrupt a drag.
-// ============================================================
-
-let prepVideo = null;
-let previewStopAt = null;   // when previewing the trimmed region, where to pause
-
-// Crop and trim dragging listen on window (a drag continues outside the
-// element it started in), and the card is re-rendered whenever a choice
-// changes the page - so each render's window listeners are torn down here
-// rather than piling up on a stale DOM.
-let prepListeners = null;
-
-function wirePrep() {
-  if (prepListeners) prepListeners.abort();
-  prepListeners = new AbortController();
-  const signal = prepListeners.signal;
-
-  prepVideo = document.getElementById("prep-video");
-
-  if (prepVideo) {
-    const playBtn = document.getElementById("prep-play");
-
-    const syncPlayIcon = () => { playBtn.innerHTML = prepVideo.paused ? "&#9654;" : "&#10074;&#10074;"; };
-
-    playBtn.addEventListener("click", () => {
-      if (prepVideo.paused) {
-        // Play from the selected region rather than wherever the scrub
-        // happened to leave the head, if it's outside the selection.
-        if (prepVideo.currentTime < trimStart() - 0.05 || prepVideo.currentTime > trimEnd() - 0.05) {
-          prepVideo.currentTime = trimStart();
-        }
-        prepVideo.play();
-      } else {
-        prepVideo.pause();
-      }
-      syncPlayIcon();
-    });
-
-    prepVideo.addEventListener("play", syncPlayIcon);
-    prepVideo.addEventListener("pause", syncPlayIcon);
-
-    prepVideo.addEventListener("timeupdate", () => {
-      const time = prepVideo.currentTime;
-      document.getElementById("prep-time").textContent = fmtClock(time, 0);
-      const track = document.getElementById("trim-track");
-      const playhead = document.getElementById("trim-playhead");
-      if (track && playhead) {
-        playhead.style.left = `${(time / sourceDuration()) * track.clientWidth}px`;
-      }
-
-      const stopAt = previewStopAt === null ? trimEnd() : previewStopAt;
-      if (time >= stopAt - 0.02) {
-        prepVideo.pause();
-        previewStopAt = null;
-      }
-    });
-
-    // Dimensions are only trustworthy once metadata has loaded; the crop
-    // layer is drawn against them.
-    if (prepVideo.readyState >= 1) layoutCrop();
-    else prepVideo.addEventListener("loadedmetadata", layoutCrop);
-
-    window.addEventListener("resize", () => { layoutCrop(); updateTrimUI(); }, { signal });
-
-    wireCropDragging(signal);
-
-    document.querySelectorAll("[data-aspect]").forEach(btn => {
-      btn.addEventListener("click", () => applyAspect(btn.dataset.aspect));
-    });
+  function cloneSupported(langCode){
+    return !!(opts && opts.voice_clone_supported_languages && opts.voice_clone_supported_languages.indexOf(langCode) !== -1);
   }
 
-  wireTrim(signal);
-  updateTrimUI();
-  syncGenerateButton();
-}
-
-function syncGenerateButton() {
-  const generateBtn = document.getElementById("generate-btn");
-  if (!generateBtn) return;
-  generateBtn.disabled = !hasAudio();
-  generateBtn.innerHTML = hasAudio() ? "Continue &#9656;" : "No audio to translate";
-}
-
-// ---- Crop ----
-
-// Source pixels per displayed pixel. Everything on screen is in display
-// units; state.crop is always in source pixels, which is what ffmpeg needs.
-function cropScale() {
-  if (!prepVideo || !prepVideo.clientWidth || !prepVideo.videoWidth) return 1;
-  return prepVideo.videoWidth / prepVideo.clientWidth;
-}
-
-function layoutCrop() {
-  const layer = document.getElementById("crop-layer");
-  const rect = document.getElementById("crop-rect");
-  if (!layer || !rect || !prepVideo) return;
-
-  if (!state.crop) {
-    layer.style.display = "none";
-    const note = document.getElementById("crop-note");
-    if (note) note.textContent = "Free form - the full frame is kept.";
-    return;
+  function updateGenButton(){
+    if (!state.uploadResult && !state.uploadPromise){ genBtn.disabled = true; genBtnText.textContent = 'Upload a video'; return; }
+    if (!langSelect.value){ genBtn.disabled = true; genBtnText.textContent = 'Choose a language'; return; }
+    if (!(chkCaptions.checked || chkClone.checked)){ genBtn.disabled = true; genBtnText.textContent = 'Choose captions or clone voice'; return; }
+    if (chkClone.checked && !cloneSupported(langSelect.value)){ genBtn.disabled = true; genBtnText.textContent = 'Voice cloning unavailable for this language'; return; }
+    genBtn.disabled = false; genBtnText.textContent = 'Generate dub';
   }
 
-  layer.style.display = "block";
-
-  const scale = cropScale();
-  rect.style.left = `${state.crop.x / scale}px`;
-  rect.style.top = `${state.crop.y / scale}px`;
-  rect.style.width = `${state.crop.width / scale}px`;
-  rect.style.height = `${state.crop.height / scale}px`;
-
-  document.getElementById("crop-size-badge").textContent =
-    `${Math.round(state.crop.width)} x ${Math.round(state.crop.height)}`;
-
-  const note = document.getElementById("crop-note");
-  if (note) {
-    note.textContent = `Cropping to ${Math.round(state.crop.width)}x${Math.round(state.crop.height)} `
-      + `from ${prepVideo.videoWidth}x${prepVideo.videoHeight}, starting at `
-      + `${Math.round(state.crop.x)},${Math.round(state.crop.y)}. The original upload is not modified.`;
-  }
-}
-
-function clampCrop(crop) {
-  const maxW = prepVideo.videoWidth;
-  const maxH = prepVideo.videoHeight;
-
-  let { x, y, width, height } = crop;
-
-  width = Math.max(MIN_CROP_PIXELS, Math.min(width, maxW));
-  height = Math.max(MIN_CROP_PIXELS, Math.min(height, maxH));
-  x = Math.max(0, Math.min(x, maxW - width));
-  y = Math.max(0, Math.min(y, maxH - height));
-
-  return { x, y, width, height };
-}
-
-function applyAspect(name) {
-  if (!prepVideo || !prepVideo.videoWidth) return;
-
-  state.aspect = name;
-  const ratio = ASPECT_PRESETS[name];
-  const maxW = prepVideo.videoWidth;
-  const maxH = prepVideo.videoHeight;
-
-  if (ratio === null) {
-    // Free form: no crop at all, the source keeps its own shape.
-    state.crop = null;
-    document.querySelectorAll("[data-aspect]").forEach(b => b.classList.toggle("selected", b.dataset.aspect === name));
-    layoutCrop();
-    return;
-  }
-
-  // Largest centered rectangle of this ratio that fits the frame.
-  let width = maxW;
-  let height = width / ratio;
-  if (height > maxH) {
-    height = maxH;
-    width = height * ratio;
-  }
-
-  state.crop = clampCrop({
-    x: (maxW - width) / 2,
-    y: (maxH - height) / 2,
-    width,
-    height,
-  });
-
-  document.querySelectorAll("[data-aspect]").forEach(b => b.classList.toggle("selected", b.dataset.aspect === name));
-  layoutCrop();
-}
-
-function wireCropDragging(signal) {
-  const rect = document.getElementById("crop-rect");
-  if (!rect) return;
-
-  let drag = null;
-
-  const onDown = (e) => {
-    if (!state.crop) return;
-    e.preventDefault();
-    e.stopPropagation();
-
-    drag = {
-      handle: e.target.dataset.handle || null,   // null = move the whole box
-      startX: e.clientX,
-      startY: e.clientY,
-      origin: { ...state.crop },
-    };
-
-    e.target.setPointerCapture?.(e.pointerId);
-  };
-
-  const onMove = (e) => {
-    if (!drag) return;
-
-    const scale = cropScale();
-    const dx = (e.clientX - drag.startX) * scale;
-    const dy = (e.clientY - drag.startY) * scale;
-    const origin = drag.origin;
-    const ratio = ASPECT_PRESETS[state.aspect];
-
-    let next;
-
-    if (!drag.handle) {
-      next = { ...origin, x: origin.x + dx, y: origin.y + dy };
+  function onRulesChanged(){
+    var okRule = chkCaptions.checked || chkClone.checked;
+    var cloneOk = !chkClone.checked || cloneSupported(langSelect.value);
+    ruleNote.classList.toggle('hidden', okRule && cloneOk);
+    if (!cloneOk) {
+      ruleNoteText.textContent = "Voice cloning isn't available for this language yet - turn it off or pick a different language.";
     } else {
-      let { x, y, width, height } = origin;
-      const h = drag.handle;
-
-      if (h.includes("w")) { x = origin.x + dx; width = origin.width - dx; }
-      if (h.includes("e")) { width = origin.width + dx; }
-      if (h.includes("n")) { y = origin.y + dy; height = origin.height - dy; }
-      if (h.includes("s")) { height = origin.height + dy; }
-
-      // A locked aspect drives the other dimension off whichever one the
-      // handle actually controls, so the shape can't drift off-ratio.
-      if (ratio) {
-        if (h === "n" || h === "s") {
-          const newWidth = height * ratio;
-          x = origin.x + (origin.width - newWidth) / 2;
-          width = newWidth;
-        } else {
-          const newHeight = width / ratio;
-          if (h.includes("n")) y = origin.y + origin.height - newHeight;
-          height = newHeight;
-        }
-      }
-
-      next = { x, y, width, height };
+      ruleNoteText.textContent = 'Turn on Captions or Clone voice (or both) to continue.';
     }
-
-    state.crop = clampCrop(next);
-    layoutCrop();
-  };
-
-  const onUp = (e) => {
-    if (!drag) return;
-    drag = null;
-    e.target.releasePointerCapture?.(e.pointerId);
-  };
-
-  rect.addEventListener("pointerdown", onDown);
-  rect.querySelectorAll(".crop-handle").forEach(handle => handle.addEventListener("pointerdown", onDown));
-  window.addEventListener("pointermove", onMove, { signal });
-  window.addEventListener("pointerup", onUp, { signal });
-}
-
-// ---- Trim ----
-
-function wireTrim(signal) {
-  const track = document.getElementById("trim-track");
-  if (!track) return;
-
-  const startHandle = document.getElementById("trim-handle-start");
-  const endHandle = document.getElementById("trim-handle-end");
-
-  const timeAt = (clientX) => {
-    const bounds = track.getBoundingClientRect();
-    const fraction = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
-    return fraction * sourceDuration();
-  };
-
-  let dragging = null;
-
-  const startDrag = (which) => (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    dragging = which;
-    e.target.setPointerCapture?.(e.pointerId);
-  };
-
-  startHandle.addEventListener("pointerdown", startDrag("start"));
-  endHandle.addEventListener("pointerdown", startDrag("end"));
-
-  window.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    const time = timeAt(e.clientX);
-
-    // Handles can't cross, and can't pinch the selection down to nothing.
-    if (dragging === "start") state.trimStart = Math.min(time, trimEnd() - 0.05);
-    else state.trimEnd = Math.max(time, trimStart() + 0.05);
-
-    updateTrimUI();
-  }, { signal });
-
-  window.addEventListener("pointerup", () => { dragging = null; }, { signal });
-
-  // Clicking the track scrubs the preview.
-  track.addEventListener("click", (e) => {
-    if (!prepVideo) return;
-    previewStopAt = null;
-    prepVideo.currentTime = timeAt(e.clientX);
+    captionHelp.textContent = chkClone.checked ? 'Also available, target language' : 'Burned in, target language';
+    var advInputs = advBody.querySelectorAll('button, input');
+    advInputs.forEach(function(el){ el.disabled = chkClone.checked; });
+    advDisabledNote.style.display = chkClone.checked ? 'block' : 'none';
+    updateGenButton();
+  }
+  chkCaptions.addEventListener('change', onRulesChanged);
+  chkClone.addEventListener('change', onRulesChanged);
+  langSelect.addEventListener('change', function(){
+    langDisplay.textContent = langSelect.value ? langSelect.options[langSelect.selectedIndex].text : 'Choose';
+    onRulesChanged();
   });
 
-  document.getElementById("trim-set-start").addEventListener("click", () => {
-    if (!prepVideo) return;
-    state.trimStart = Math.min(prepVideo.currentTime, trimEnd() - 0.05);
-    updateTrimUI();
+  var segGroup = document.getElementById('modulation-group');
+  var segHighlight = document.getElementById('seg-highlight');
+  function setModulation(val){
+    state.modulation = val;
+    var buttons = Array.prototype.slice.call(segGroup.querySelectorAll('.seg-btn'));
+    buttons.forEach(function(b){ b.classList.toggle('selected', b.getAttribute('data-val') === val); });
+    var idx = buttons.findIndex(function(b){ return b.getAttribute('data-val') === val; });
+    if (idx >= 0) segHighlight.style.transform = 'translateX(' + (idx * 100) + '%)';
+  }
+  segGroup.addEventListener('click', function(e){
+    var btn = e.target.closest('.seg-btn');
+    if (!btn || btn.disabled) return;
+    setModulation(btn.getAttribute('data-val'));
   });
 
-  document.getElementById("trim-set-end").addEventListener("click", () => {
-    if (!prepVideo) return;
-    state.trimEnd = Math.max(prepVideo.currentTime, trimStart() + 0.05);
-    updateTrimUI();
+  var pitchRange = document.getElementById('pitch-range');
+  var pitchVal = document.getElementById('pitch-val');
+  pitchRange.addEventListener('input', function(){
+    var v = parseFloat(pitchRange.value);
+    state.pitch = v;
+    pitchVal.textContent = (v > 0 ? '+' : '') + v + ' st';
+    pitchRange.style.setProperty('--fill', ((v+6)/12*100) + '%');
+  });
+  var speedRange = document.getElementById('speed-range');
+  var speedVal = document.getElementById('speed-val');
+  speedRange.addEventListener('input', function(){
+    var v = parseFloat(speedRange.value);
+    state.speed = v;
+    speedVal.textContent = v.toFixed(2) + '×';
+    speedRange.style.setProperty('--fill', ((v-0.5)/1.5*100) + '%');
   });
 
-  document.getElementById("trim-reset").addEventListener("click", () => {
+  advToggle.addEventListener('click', function(){
+    var open = advBody.classList.toggle('open');
+    advToggle.classList.toggle('open', open);
+    advToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+
+  // ---- upload -----------------------------------------------------------
+  function startUpload(file){
+    var formData = new FormData();
+    formData.append('file', file);
+    return fetch('/upload', { method:'POST', body:formData }).then(function(r){
+      return r.json().then(function(data){
+        if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+        return data;
+      });
+    });
+  }
+
+  function handleFile(file){
+    if (!file) return;
+    uploadError.classList.remove('open');
+    if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
+    state.objectUrl = URL.createObjectURL(file);
+    state.uploadResult = null;
+
+    var isAudio = file.type.indexOf('audio') === 0;
+    if (isAudio) {
+      thumbWrap.innerHTML = AUDIO_ICON;
+    } else {
+      thumbWrap.innerHTML = '<video id="thumb-video" muted playsinline></video>';
+      document.getElementById('thumb-video').src = state.objectUrl;
+    }
+    fileName.textContent = file.name;
+    fileMeta.textContent = 'Uploading…';
+
+    drop.style.display = 'none';
+    fileBar.classList.add('open');
+    heroSub.textContent = 'Now choose what to generate.';
+    optionsEl.classList.add('open');
+    updateGenButton();
+
+    state.uploadPromise = startUpload(file).then(function(data){
+      state.uploadResult = data;
+      state.uploadPromise = null;
+      fileMeta.textContent = (file.size / (1024*1024)).toFixed(1) + ' MB';
+      var duration = (data.media_info && data.media_info.duration) || 0;
+      if (duration > 0) initTrim(duration);
+      updateGenButton();
+      return data;
+    }).catch(function(err){
+      state.uploadPromise = null;
+      fileMeta.textContent = 'Upload failed';
+      uploadError.textContent = err.message || 'Could not upload this file.';
+      uploadError.classList.add('open');
+      updateGenButton();
+      throw err;
+    });
+  }
+
+  document.getElementById('change-btn').addEventListener('click', function(){
+    drop.style.display = '';
+    fileBar.classList.remove('open');
+    optionsEl.classList.remove('open');
+    trimPanel.classList.remove('open');
+    heroSub.textContent = 'Upload a clip to get started.';
+    fileInput.value = '';
+    state.uploadResult = null;
+    state.uploadPromise = null;
+  });
+
+  // ---- trim -----------------------------------------------------------
+  function fmtTime(s){
+    s = Math.max(0, s || 0);
+    var m = Math.floor(s / 60), sec = Math.floor(s % 60);
+    return m + ':' + (sec < 10 ? '0' : '') + sec;
+  }
+
+  function initTrim(duration){
+    state.duration = duration;
     state.trimStart = 0;
-    state.trimEnd = null;
-    updateTrimUI();
-  });
-}
-
-function updateTrimUI() {
-  const track = document.getElementById("trim-track");
-  if (!track) return;
-
-  const width = track.clientWidth;
-  const duration = sourceDuration() || 1;
-  const left = (trimStart() / duration) * width;
-  const right = (trimEnd() / duration) * width;
-
-  const selection = document.getElementById("trim-selection");
-  selection.style.left = `${left}px`;
-  selection.style.width = `${Math.max(0, right - left)}px`;
-
-  document.getElementById("trim-handle-start").style.left = `${left}px`;
-  document.getElementById("trim-handle-end").style.left = `${right}px`;
-
-  document.getElementById("trim-start-label").textContent = fmtClock(trimStart(), 1);
-  document.getElementById("trim-end-label").textContent = fmtClock(trimEnd(), 1);
-}
-
-// ============================================================
-// UPLOAD
-// ============================================================
-
-async function uploadMedia(file) {
-  showError("");
-  const formData = new FormData();
-  formData.append("file", file);
-
-  try {
-    const r = await fetch("/upload", { method: "POST", body: formData });
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${r.status}`);
-    }
-    const data = await r.json();
-    state.mode = "uploaded";
-    state.uploaded_video_path = data.uploaded_video_path;
-    state.uploaded_display_name = data.display_name;
-    state.uploaded_size_bytes = file.size;
-    state.is_audio = data.is_audio !== undefined ? !!data.is_audio : isAudioName(data.display_name);
-    resetPrep();
-    state.media_info = data.media_info || null;
-    state.prep_id = data.prep_id || null;
-    renderForm();
-  } catch (e) {
-    showError("Upload failed: " + e.message);
-  }
-}
-
-// "Drop, paste, or browse" - a file copied in the OS file manager (or an
-// audio/video blob on the clipboard) can be pasted straight onto the page.
-document.addEventListener("paste", (e) => {
-  const items = Array.from(e.clipboardData?.files || []);
-  const file = items.find(f => f.type.startsWith("audio/") || f.type.startsWith("video/")) || items[0];
-  if (file) {
-    e.preventDefault();
-    uploadMedia(file);
-  }
-});
-
-function showError(msg) {
-  const el = document.getElementById("error");
-  if (!el) return;
-  el.textContent = msg;
-  el.style.display = msg ? "block" : "none";
-}
-
-// ============================================================
-// CLIP CREATION (at most one clip: the trimmed, cropped region)
-// ============================================================
-
-function prepPayload() {
-  return {
-    ...sourceRef(),
-    crop: state.crop
-      ? { enabled: true, x: state.crop.x, y: state.crop.y, width: state.crop.width, height: state.crop.height }
-      : null,
-    trim: { start: trimStart(), end: trimEnd() },
-    clip_count: 1,
-  };
-}
-
-async function createClips() {
-  const signature = prepSignature();
-
-  const r = await fetch("/prepare/create-clips", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(prepPayload()),
-  });
-
-  if (!r.ok) {
-    const err = await r.json().catch(() => ({}));
-    throw new Error(err.detail || `HTTP ${r.status}`);
+    state.trimEnd = duration;
+    trimPanel.classList.add('open');
+    renderTrim();
   }
 
-  state.clips = await r.json();
-  state.clipsSignature = signature;
-  state.prep_id = state.clips.prep_id;
-  return state.clips;
-}
-
-// ============================================================
-// LOADING SCREEN
-// ============================================================
-
-const ARCADE_DOODLE = `
-  <svg viewBox="0 0 120 120" width="96" height="96" fill="none">
-    <g class="doodle-bob">
-      <circle cx="60" cy="55" r="30" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
-      <circle class="doodle-eye" cx="49" cy="50" r="3.5" fill="var(--accent)"/>
-      <circle class="doodle-eye" cx="71" cy="50" r="3.5" fill="var(--accent)"/>
-      <path d="M46 66 Q60 76 74 66" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
-      <path class="doodle-wave" d="M92 45 Q100 55 92 65" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/>
-      <path class="doodle-wave doodle-wave-2" d="M100 40 Q112 55 100 70" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/>
-    </g>
-  </svg>
-`;
-
-function renderLoading() {
-  card.className = "wizard-card";
-  card.innerHTML = `
-    <div class="arcade-loading">
-      <div class="arcade-status"><span class="arcade-dot"></span><span id="loading-text">Getting started...</span></div>
-      <div class="arcade-sub" id="loading-tip">Everything runs locally on this machine.</div>
-      <div class="arcade-board" style="width:220px;height:220px;background-size:22px 22px;">${ARCADE_DOODLE}</div>
-      <div class="arcade-bar-track"><div class="arcade-bar-fill" id="progress-fill"></div></div>
-      <div class="wizard-progress-pct" id="progress-pct">0%</div>
-    </div>
-  `;
-}
-
-function setStage(text, tip, pct) {
-  const textEl = document.getElementById("loading-text");
-  const tipEl = document.getElementById("loading-tip");
-  if (textEl) textEl.textContent = text;
-  if (tipEl && tip) tipEl.textContent = tip;
-  setProgress(pct);
-}
-
-function setProgress(pct) {
-  const fill = document.getElementById("progress-fill");
-  const label = document.getElementById("progress-pct");
-  if (fill) fill.style.width = pct + "%";
-  if (label) label.textContent = Math.round(pct) + "%";
-}
-
-// ============================================================
-// RUN: cut the one clip (if needed), then transcribe
-//
-// No language is collected here - /draft without target_language_code
-// transcribes only. Language, voice/audio settings and captions are all
-// chosen next, on the review page.
-// ============================================================
-
-async function runPipeline() {
-  const btn = document.getElementById("generate-btn");
-
-  if (!state.video_filename && !state.uploaded_video_path) {
-    showError("Pick or upload an audio/video file first.");
-    return;
+  function renderTrim(){
+    var d = state.duration || 1;
+    var startPct = (state.trimStart / d) * 100;
+    var endPct = (state.trimEnd / d) * 100;
+    trimSelection.style.left = startPct + '%';
+    trimSelection.style.right = (100 - endPct) + '%';
+    trimHandleStart.style.left = startPct + '%';
+    trimHandleEnd.style.left = endPct + '%';
+    trimStartLabel.textContent = fmtTime(state.trimStart);
+    trimEndLabel.textContent = fmtTime(state.trimEnd);
+    trimDurationLabel.textContent = fmtTime(state.trimEnd - state.trimStart) + ' selected';
+    var isTrimmed = state.trimStart > 0.05 || state.trimEnd < state.duration - 0.05;
+    trimReset.disabled = !isTrimmed;
   }
 
-  if (!hasAudio()) {
-    showError("This video does not contain an audio track. Audio cloning and dubbing require audio.");
-    return;
+  var MIN_TRIM_GAP = 0.5;
+  var trimDrag = null; // 'start' | 'end' | null
+
+  function trackPositionToSeconds(clientX){
+    var rect = trimTrack.getBoundingClientRect();
+    var frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    return frac * state.duration;
   }
 
-  btn.disabled = true;
-  renderLoading();
-
-  try {
-    let ref;
-
-    if (usesWholeFile()) {
-      ref = sourceRef();
+  function onTrimPointerMove(e){
+    if (!trimDrag) return;
+    var t = trackPositionToSeconds(e.clientX);
+    if (trimDrag === 'start'){
+      state.trimStart = Math.min(t, state.trimEnd - MIN_TRIM_GAP);
+      state.trimStart = Math.max(0, state.trimStart);
     } else {
-      if (!clipsAreCurrent()) {
-        setStage(
-          "Applying your trim and resolution...",
-          state.crop ? "Cropping and trimming your video." : "Trimming your video.",
-          10,
-        );
-        await createClips();
-      }
-      ref = { video_filename: null, uploaded_video_path: state.clips.clips[0].source_path };
+      state.trimEnd = Math.max(t, state.trimStart + MIN_TRIM_GAP);
+      state.trimEnd = Math.min(state.duration, state.trimEnd);
     }
-
-    setStage(
-      "Transcribing...",
-      "Speech recognition - running on this machine, nothing leaves it.",
-      25,
-    );
-
-    const r = await fetch("/draft", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(ref),
-    });
-
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${r.status}`);
-    }
-
-    const job = await r.json();
-
-    setStage("Done - opening the editor...", null, 100);
-    location.href = job.review_url;
-  } catch (e) {
-    renderForm();
-    showError("Failed: " + e.message);
+    renderTrim();
   }
-}
+  function onTrimPointerUp(){
+    trimDrag = null;
+    document.removeEventListener('pointermove', onTrimPointerMove);
+    document.removeEventListener('pointerup', onTrimPointerUp);
+  }
+  function startTrimDrag(which){
+    return function(e){
+      e.preventDefault();
+      trimDrag = which;
+      document.addEventListener('pointermove', onTrimPointerMove);
+      document.addEventListener('pointerup', onTrimPointerUp);
+    };
+  }
+  trimHandleStart.addEventListener('pointerdown', startTrimDrag('start'));
+  trimHandleEnd.addEventListener('pointerdown', startTrimDrag('end'));
 
-(async function init() {
-  await loadOptions();
-  renderForm();
+  trimReset.addEventListener('click', function(){
+    state.trimStart = 0;
+    state.trimEnd = state.duration;
+    renderTrim();
+  });
+
+  drop.addEventListener('click', function(){ fileInput.click(); });
+  drop.addEventListener('keydown', function(e){
+    if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); fileInput.click(); }
+  });
+  fileInput.addEventListener('change', function(e){ handleFile(e.target.files[0]); });
+  ['dragover','dragenter'].forEach(function(evt){
+    drop.addEventListener(evt, function(e){ e.preventDefault(); drop.classList.add('dragging'); });
+  });
+  ['dragleave','drop'].forEach(function(evt){
+    drop.addEventListener(evt, function(e){ e.preventDefault(); drop.classList.remove('dragging'); });
+  });
+  drop.addEventListener('drop', function(e){
+    var f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+
+  // ---- generate: real pipeline calls ------------------------------------
+  var stepEls = {
+    upload: document.querySelector('[data-step="upload"]'),
+    trim: document.querySelector('[data-step="trim"]'),
+    draft: document.querySelector('[data-step="draft"]'),
+    captions: document.querySelector('[data-step="captions"]'),
+    synth: document.querySelector('[data-step="synth"]')
+  };
+  var checkSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+  var titleEl = document.getElementById('progress-title');
+  var barFill = document.getElementById('bar-fill');
+
+  function setStep(active, doneList, title, pct, failed){
+    Object.keys(stepEls).forEach(function(k){
+      var el = stepEls[k];
+      if (!el) return;
+      el.classList.toggle('active', k === active && !failed);
+      el.classList.toggle('done', doneList.indexOf(k) !== -1);
+      el.classList.toggle('failed', failed === k);
+      if (doneList.indexOf(k) !== -1) el.querySelector('.num').innerHTML = checkSvg;
+    });
+    titleEl.textContent = title;
+    if (pct != null) barFill.style.width = pct + '%';
+  }
+
+  function postJSON(url, body){
+    return fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) })
+      .then(function(r){
+        return r.json().then(function(data){
+          if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+          return data;
+        });
+      });
+  }
+
+  function showError(atStep, message){
+    setStep(null, [], titleEl.textContent, null, atStep);
+    errorSlot.innerHTML =
+      '<div class="error-panel"><div class="et">Something went wrong</div><div class="em">' +
+      String(message || 'Please try again.').replace(/</g,'&lt;') +
+      '</div><button type="button" class="retry-btn" id="retry-btn">Back to settings</button></div>';
+    document.getElementById('retry-btn').addEventListener('click', function(){
+      errorSlot.innerHTML = '';
+      goStage(0);
+    });
+  }
+
+  genBtn.addEventListener('click', function(){
+    errorSlot.innerHTML = '';
+    goStage(1);
+    barFill.style.width = '4%';
+    var lang = langSelect.value;
+    var wantsCaptions = chkCaptions.checked;
+    var wantsClone = chkClone.checked;
+    var wantsMusic = chkMusic.checked;
+    var wantsTrim = state.trimStart > 0.05 || state.trimEnd < state.duration - 0.05;
+    stepEls.captions.style.display = wantsCaptions ? '' : 'none';
+    stepEls.trim.style.display = wantsTrim ? '' : 'none';
+
+    setStep('upload', [], 'Uploading…', 8);
+    var uploadStep = state.uploadResult ? Promise.resolve(state.uploadResult) : (state.uploadPromise || Promise.reject(new Error('No file uploaded')));
+
+    uploadStep.then(function(uploadResult){
+      if (!wantsTrim) return uploadResult.uploaded_video_path;
+      setStep('trim', ['upload'], 'Trimming video…', 22);
+      return postJSON('/prepare/create-clips', {
+        uploaded_video_path: uploadResult.uploaded_video_path,
+        trim: { start: state.trimStart, end: state.trimEnd },
+        clip_count: 1
+      }).then(function(clipResult){
+        return clipResult.clips[0].source_path;
+      });
+    }).then(function(videoPath){
+      var trimDone = wantsTrim ? ['upload','trim'] : ['upload'];
+      setStep('draft', trimDone, 'Transcribing & translating…', 40);
+      return postJSON('/draft', {
+        uploaded_video_path: videoPath,
+        target_language_code: lang,
+        tone: opts.default_tone,
+        translation_model: opts.default_translation_model,
+        translation_engine: opts.default_translation_engine,
+        remove_filler_words: false,
+        burn_captions: false,
+        dubbing_adaptation: false
+      });
+    }).then(function(draftResult){
+      var jobId = draftResult.job_id;
+      var draftDone = wantsTrim ? ['upload','trim','draft'] : ['upload','draft'];
+      var afterDraft = wantsCaptions
+        ? (function(){
+            setStep('captions', draftDone, 'Preparing captions…', 65);
+            return postJSON('/review/' + encodeURIComponent(jobId) + '/captions', {
+              caption_languages: [lang], burn_caption_language: lang
+            });
+          })()
+        : Promise.resolve(null);
+
+      return afterDraft.then(function(){
+        var soFar = draftDone.concat(wantsCaptions ? ['captions'] : []);
+        setStep('synth', soFar, wantsClone ? 'Synthesizing cloned voice…' : 'Synthesizing voice…', 85);
+        return postJSON('/review/' + encodeURIComponent(jobId) + '/synthesize', {
+          modulation_preset: state.modulation,
+          speed_multiplier: wantsClone ? 1.0 : state.speed,
+          pitch_semitones: wantsClone ? 0.0 : state.pitch,
+          tone_preset: 'neutral',
+          loudness_normalize: true,
+          room_preset: 'dry',
+          clean_background_noise: false,
+          background_mix_mode: 'flat',
+          voice_mode: wantsClone ? 'clone' : 'preset',
+          preserve_background_music: wantsMusic,
+          crop_preset: 'original',
+          trim_end_seconds: null,
+          burn_captions: null
+        });
+      }).then(function(){
+        var doneSoFar = draftDone.concat(wantsCaptions ? ['captions','synth'] : ['synth']);
+        setStep('synth', doneSoFar, 'Done - opening editor…', 100);
+        // The dub is ready; hand off to the full editor (word-level text
+        // edits, crop, export) rather than showing a bare download link here.
+        setTimeout(function(){ location.href = '/review/' + encodeURIComponent(jobId); }, 500);
+      });
+    }).catch(function(err){
+      var failedAt = !state.uploadResult ? 'upload' : 'draft';
+      showError(failedAt, err.message);
+    });
+  });
 })();
 </script>
 </body>

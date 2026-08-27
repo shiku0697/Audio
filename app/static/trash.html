@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Recently Deleted</title>
+<link rel="stylesheet" href="/static/apple-theme.css?v=4" />
+</head>
+<body>
+
+<div class="app-shell">
+  <div class="sidebar" id="sidebar"></div>
+
+  <div class="main main-narrow">
+    <h1>Recently Deleted</h1>
+    <div class="sub" id="subtitle">Loading…</div>
+    <div id="trash-list"></div>
+  </div>
+</div>
+
+<script src="/static/sidebar.js?v=3"></script>
+<script>
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+
+async function load() {
+  await mountSidebar(null);
+
+  const container = document.getElementById("trash-list");
+  const subtitle = document.getElementById("subtitle");
+
+  let jobs = [];
+  try {
+    const r = await fetch("/jobs/trash");
+    jobs = r.ok ? await r.json() : [];
+  } catch (e) {
+    jobs = [];
+  }
+
+  subtitle.textContent = jobs.length
+    ? `${jobs.length} job(s) - removed automatically 30 days after deletion`
+    : "Nothing here - deleted jobs show up for 30 days before they're gone for good";
+
+  if (!jobs.length) {
+    container.innerHTML = `<div class="panel"><div class="empty-state">No deleted jobs.</div></div>`;
+    return;
+  }
+
+  container.innerHTML = `<div class="sidebar-box" style="max-width:640px;">${jobs.map(j => {
+    const initial = (j.video_filename || j.job_id).trim()[0]?.toUpperCase() || "?";
+    const daysText = j.days_left === 0 ? "Deleted today" : `${j.days_left} day(s) left`;
+    return `
+      <div class="sidebar-job" data-job-id="${esc(j.job_id)}" style="padding:12px;">
+        <div class="job-swatch" style="background:linear-gradient(135deg,#8e8e93,#48484a); width:34px; height:34px; font-size:13px;">${esc(initial)}</div>
+        <div class="job-info">
+          <span class="job-title" style="font-size:13.5px;">${esc(j.video_filename || j.job_id)}</span>
+          <span class="job-meta">${esc(j.target_language_name || j.target_language_code || "")} · ${esc(daysText)}</span>
+        </div>
+        <button type="button" class="restore-btn" data-action="restore" style="flex-shrink:0; background:var(--blue); color:var(--on-accent); border:none; border-radius:8px; padding:7px 12px; font-size:12.5px; font-weight:600; cursor:pointer; font-family:var(--font);">Restore</button>
+        <button type="button" class="delete-forever-btn" data-action="delete" style="flex-shrink:0; background:none; color:var(--red); border:none; padding:7px 8px; font-size:12.5px; font-weight:600; cursor:pointer; font-family:var(--font);">Delete</button>
+      </div>`;
+  }).join("")}</div>`;
+
+  container.querySelectorAll(".restore-btn").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const row = btn.closest(".sidebar-job");
+      const jobId = row.getAttribute("data-job-id");
+      btn.disabled = true;
+      try {
+        const r = await fetch(`/jobs/${encodeURIComponent(jobId)}/restore`, { method: "POST" });
+        if (!r.ok) throw new Error("restore failed");
+        row.remove();
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = "Failed";
+      }
+    });
+  });
+
+  container.querySelectorAll(".delete-forever-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const row = btn.closest(".sidebar-job");
+      const jobId = row.getAttribute("data-job-id");
+      row.innerHTML = `
+        <div class="job-confirm" style="width:100%;">
+          <div class="jc-text">Delete this permanently? This can't be undone.</div>
+          <div class="jc-row">
+            <button type="button" class="jc-cancel">Cancel</button>
+            <button type="button" class="jc-delete">Delete Forever</button>
+          </div>
+        </div>`;
+      row.querySelector(".jc-cancel").addEventListener("click", () => load());
+      row.querySelector(".jc-delete").addEventListener("click", async () => {
+        try {
+          const r = await fetch(`/jobs/trash/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+          if (!r.ok) throw new Error("delete failed");
+          row.remove();
+        } catch (e) {
+          row.innerHTML = '<div class="job-confirm">Could not delete this job.</div>';
+        }
+      });
+    });
+  });
+}
+
+load();
+</script>
+</body>
+</html>
